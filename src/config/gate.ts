@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { checkConfig, formatIssue } from './load.ts';
 import { configChanges, describeChanges, type ConfigChange } from './changes.ts';
@@ -33,6 +33,11 @@ export class AppliedConfig {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
       throw err;
     }
+  }
+
+  /** When the record was written, that is when the config was applied; undefined when nothing was yet. */
+  at(): number | undefined {
+    return statSync(this.file, { throwIfNoEntry: false })?.mtimeMs;
   }
 
   write(text: string) {
@@ -145,6 +150,11 @@ export class ConfigGate {
 
   pending(): PendingConfig | undefined {
     return this.current?.pending;
+  }
+
+  /** When the running config was applied. */
+  appliedAt(): number | undefined {
+    return this.applied.at();
   }
 
   /** The file changed: apply it, or hold it for an owner. */

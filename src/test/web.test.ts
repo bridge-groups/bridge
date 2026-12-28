@@ -29,7 +29,7 @@ routes: [ { from: "slack:*", when: { sender: [alice, bob] }, to: cc } ]
 `);
   const im = new FakeIm();
   // Like the CLI: the dashboard is mounted next to the bridge's own routes.
-  const bridge: Bridge = new Bridge({ extraRoutes: (req, res, url) => handleWeb({ bridge, owner: () => 'alice' }, req, res, url), cfg, store: new SqliteStore(':memory:'), ims: [im], agents: new Map([['cc', cc]]), oauthStorage: memoryStorage(), log: () => {} });
+  const bridge: Bridge = new Bridge({ extraRoutes: (req, res, url) => handleWeb({ bridge, config: () => ({ running: cfg, started: cfg }), owner: () => 'alice' }, req, res, url), cfg, store: new SqliteStore(':memory:'), ims: [im], agents: new Map([['cc', cc]]), oauthStorage: memoryStorage(), log: () => {} });
   const { mcpUrl: base } = await bridge.start();
   const get = async (path: string) => (await fetch(base + path)).json() as Promise<any>;
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
@@ -89,6 +89,9 @@ test('dashboard: conversations with branches, discard from the web, activity tra
     assert.deepEqual(trace.map((t: any) => t.kind).slice(0, 2), ['discarded', 'reply']);
     assert.equal(trace[0].actor, 'alice (web)');
     assert.deepEqual(await get('/api/tools'), []);
+    const config = await get('/api/config');
+    assert.deepEqual(config.routes, [{ platform: 'slack', chat: 'any chat', how: 'must @mention the bot (no @mention in a DM)', senders: ['alice', 'bob'], to: 'cc' }]);
+    assert.equal(config.appliedAt, null, 'no config file is watched here');
   } finally {
     await bridge.stop();
   }

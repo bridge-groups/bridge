@@ -207,7 +207,9 @@ function gateFixture() {
 test('gate: narrowing edits apply at once; widening ones wait for an owner, also across restarts', () => {
   const f = gateFixture();
   let gate = f.make();
+  assert.equal(gate.appliedAt(), undefined);
   assert.equal(gate.initial().routes.length, 2, 'nothing applied before: the file applies');
+  assert.ok(gate.appliedAt()! > 0);
 
   f.edit(BASE.replace('  - { from: echo, to: ["gh.get_*"] }\n', ''));
   gate.offer();

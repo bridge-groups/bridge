@@ -7,7 +7,7 @@ export interface ApprovalRule {
 }
 
 /** How long an approval waits when no matching policy sets `timeout`. */
-const APPROVAL_TIMEOUT = '10m';
+export const APPROVAL_TIMEOUT = '10m';
 
 /**
  * Evaluates `policies:`. A policy applies when every key in its `match` holds (a missing key matches anything);

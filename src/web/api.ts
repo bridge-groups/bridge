@@ -1,13 +1,17 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Bridge } from '../core/bridge.ts';
 import type { ConfigGate } from '../config/gate.ts';
+import type { BridgeConfig } from '../config/schema.ts';
 import { PAGE } from './page.ts';
+import { configView } from './view.ts';
 
 /** What the dashboard serves: the running bridge, the config file's gate, and the person it acts as. */
 export interface Dashboard {
   bridge: Bridge;
   /** Absent when no config file is watched (nothing to apply). */
   gate?: ConfigGate;
+  /** The config in effect, and the one the bridge started with (its IM connections and address still follow that one). */
+  config(): { running: BridgeConfig; started: BridgeConfig };
   /** The person the dashboard decides as: this machine's owner. Throws when there is none. */
   owner(): string;
 }
@@ -62,6 +66,10 @@ export async function handleWeb(d: Dashboard, req: IncomingMessage, res: ServerR
     if (path === '/api/trace' && req.method === 'GET') {
       const limit = Math.min(Number(url.searchParams.get('limit') ?? 200) || 200, 2000);
       return json(res, 200, await b.auditTrail({ sessionKey: url.searchParams.get('session') ?? undefined, limit }));
+    }
+    if (path === '/api/config' && req.method === 'GET') {
+      const { running, started } = d.config();
+      return json(res, 200, { ...configView(running, started), appliedAt: d.gate?.appliedAt() ?? null });
     }
     if (path === '/api/tools' && req.method === 'GET') return json(res, 200, await b.toolServers());
 

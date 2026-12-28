@@ -336,7 +336,7 @@ async function run(configPath: string, ims: (cfg: BridgeConfig, secrets: SecretR
     if (!id) throw new Error('no person with trust: owner in bridge.yaml — the dashboard acts as that person');
     return id;
   };
-  const web = (req: IncomingMessage, res: ServerResponse, url: URL) => handleWeb({ bridge: bridge!, gate, owner }, req, res, url);
+  const web = (req: IncomingMessage, res: ServerResponse, url: URL) => handleWeb({ bridge: bridge!, gate, config: () => ({ running, started: cfg }), owner }, req, res, url);
   bridge = new Bridge({
     cfg,
     store,

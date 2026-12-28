@@ -238,6 +238,9 @@ Housekeeping runs a minute after start and then every 6 hours. It deletes:
   happen first, waits for any running turn, and posts the result to the thread).
 - **Activity**: the audit trail, for everything or one conversation, with every tool argument in full.
 - **Tool servers**: reachable or not, tool counts, OAuth Connect / Sign out.
+- **Config** (its own tab, read-only): a map of which messages reach which agent and what each agent may reach, then
+  people, IM connections, approvals, limits and other settings. It shows the config in effect, so a change that waits
+  for an owner or a restart is pointed out. Credentials appear only as the `secret:` / `env:` name they refer to.
 
 Writes must be same-origin JSON and requests must carry a loopback `Host`, so other web pages and DNS-rebinding
 tricks can't drive it. `bridge status`, `bridge sessions` and `bridge trace` show the same from the terminal.

@@ -94,18 +94,56 @@ button:disabled { opacity: .5; cursor: default; }
 #ask .text { padding: 4px 16px 12px; overflow: auto; white-space: pre-wrap; font-family: var(--mono); font-size: 12.5px; }
 #ask .buttons { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
 .scroll { max-height: 70vh; overflow: auto; }
+.tabs { display: flex; gap: 4px; }
+.tabs a { padding: 4px 11px; border-radius: 7px; color: var(--muted); text-decoration: none; font-size: 13px; }
+.tabs a:hover { color: var(--text); }
+.tabs a[aria-current] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+main.config { display: block; }
+main[hidden] { display: none; }
+.note { color: var(--muted); font-size: 12.5px; margin: 0 0 12px; }
+.note.wait { color: var(--warn); background: var(--warn-soft); border-radius: 8px; padding: 8px 12px; }
+#map { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 88px; padding: 14px; }
+#map svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#map path { fill: none; stroke: var(--muted); stroke-width: 1.5; opacity: .45; }
+#reach { overflow: visible; }
+.col { align-self: start; position: sticky; top: 64px; }
+.col h3 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 8px; }
+.nodes { display: flex; flex-direction: column; gap: 10px; }
+.node { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 9px 11px; transition: opacity .12s; }
+.node:focus-visible { outline: 2px solid var(--accent); }
+.node.none { border-style: dashed; color: var(--muted); }
+.node .num { display: inline-block; min-width: 18px; text-align: center; font-size: 11px; font-weight: 600; border-radius: 5px;
+  margin-right: 7px; background: var(--accent-soft); color: var(--accent); }
+.node .to { display: none; color: var(--accent); }
+.node code { display: block; font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+.node .tags { margin-top: 5px; display: flex; flex-wrap: wrap; gap: 4px; }
+.node .tags .badge { margin: 0; overflow-wrap: anywhere; }
+#map.focus .node { opacity: .4; }
+#map.focus .node.lit { opacity: 1; border-color: var(--accent); }
+#map.focus path { opacity: .1; }
+#map.focus path.lit { stroke: var(--accent); stroke-width: 2; opacity: 1; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 16px; align-items: start; }
+.cards section { margin: 0; }
+.kv { display: flex; justify-content: space-between; gap: 16px; padding: 8px 14px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.kv:last-child { border-bottom: 0; }
+.kv > span { min-width: 0; overflow-wrap: anywhere; }
+.kv > span:first-child { color: var(--muted); min-width: auto; max-width: 60%; overflow-wrap: break-word; }
+.kv > span:last-child { text-align: right; }
+.kv > span.name { color: var(--text); }
+@media (max-width: 900px) { #map { grid-template-columns: 1fr; gap: 18px; } #map svg { display: none; } .col { position: static; } .node .to { display: block; } }
 </style>
 </head>
 <body>
 <header>
   <h1>bridge</h1>
+  <nav class="tabs"><a href="#activity" id="tab-activity">Activity</a><a href="#config" id="tab-config">Config</a></nav>
   <span class="chip" id="conn"><span class="dot"></span><span>connecting…</span></span>
   <span class="chip" id="ims"></span>
   <span class="chip" id="uptime"></span>
   <span class="spacer"></span>
   <span class="chip" id="updated"></span>
 </header>
-<main>
+<main id="activity-view">
   <div>
     <section id="ims-down" hidden><h2>IM not connected <span class="count" id="ims-down-count"></span></h2><div id="ims-down-list"></div></section>
     <section id="approvals" hidden><h2>Waiting for you <span class="count" id="approvals-count"></span></h2><div id="approvals-list"></div></section>
@@ -118,6 +156,23 @@ button:disabled { opacity: .5; cursor: default; }
       <h2 class="head"><span class="title" id="trace-title">Recent activity</span><button id="trace-all" hidden>All activity</button></h2>
       <div class="scroll" id="trace-list"></div>
     </section>
+  </div>
+</main>
+<main class="config" id="config-view" hidden>
+  <p class="note wait" id="config-waits" hidden></p>
+  <p class="note wait" id="config-restart" hidden></p>
+  <p class="note" id="config-note">Loading…</p>
+  <section id="reach"><h2>Who reaches what</h2><div id="map">
+    <svg id="lines" aria-hidden="true"></svg>
+    <div class="col"><h3>Messages: the first matching route wins</h3><div class="nodes" id="map-routes"></div></div>
+    <div class="col"><h3>Agents</h3><div class="nodes" id="map-agents"></div></div>
+    <div class="col"><h3>What they may reach</h3><div class="nodes" id="map-targets"></div></div>
+  </div></section>
+  <div class="cards">
+    <section><h2>People</h2><div id="config-people"></div></section>
+    <section><h2>IM connections</h2><div id="config-ims"></div></section>
+    <section><h2>Approvals and limits</h2><div id="config-limits"></div></section>
+    <section><h2>Other settings</h2><div id="config-settings"></div></section>
   </div>
 </main>
 <div id="toast"></div>
@@ -234,7 +289,11 @@ button:disabled { opacity: .5; cursor: default; }
   function renderChoices(list, config) {
     var pending = config && config.pending;
     $('approvals').hidden = !list.length && !pending;
-    $('approvals-count').textContent = list.length + (pending ? 1 : 0);
+    var waiting = list.length + (pending ? 1 : 0);
+    $('approvals-count').textContent = waiting;
+    $('tab-activity').textContent = 'Activity' + (waiting ? ' (' + waiting + ' waiting)' : '');
+    $('config-waits').hidden = !pending;
+    if (pending) $('config-waits').textContent = 'A change to bridge.yaml (' + pending.sha + ') waits for you under Activity. This page shows the config still in effect.';
     var box = clear($('approvals-list'));
     if (pending) box.appendChild(configRow(pending));
     list.forEach(function (c) {
@@ -441,6 +500,143 @@ button:disabled { opacity: .5; cursor: default; }
   }
   $('tools-refresh').addEventListener('click', loadTools);
 
+  // ── config ──
+  var shownConfig = '';
+  var edges = [];
+  function badge(cls, text) { return el('span', { class: 'badge ' + cls, text: text }); }
+  function sub(text) { return text ? el('div', { class: 'sub', text: text }) : null; }
+  function tags(list) { return list.length ? el('div', { class: 'tags' }, list) : null; }
+  function plain(text) { return badge('', text); }
+
+  // A card of the map. Pointing at it (or tabbing to it) lights what it is connected to.
+  function node(kids) {
+    var n = el('div', { class: 'node', tabindex: '0', role: 'group' }, kids);
+    n.addEventListener('mouseenter', function () { light(n); });
+    n.addEventListener('mouseleave', function () { light(null); });
+    n.addEventListener('focus', function () { light(n); });
+    n.addEventListener('blur', function () { light(null); });
+    return n;
+  }
+  function none(text) { return el('div', { class: 'node none', text: text }); }
+  function connect(from, to) {
+    var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    $('lines').appendChild(path);
+    edges.push({ from: from, to: to, path: path });
+  }
+
+  function light(n) {
+    var lit = edges.filter(function (e) { return e.from === n || e.to === n; });
+    // A route lights the whole way: its agent, and what that agent may reach.
+    if (n && n.parentNode === $('map-routes')) lit = lit.concat(edges.filter(function (e) { return lit.length && e.from === lit[0].to; }));
+    $('map').className = n ? 'focus' : '';
+    $('map').querySelectorAll('.node').forEach(function (x) {
+      x.classList.toggle('lit', x === n || lit.some(function (e) { return e.from === x || e.to === x; }));
+    });
+    edges.forEach(function (e) { e.path.setAttribute('class', lit.indexOf(e) < 0 ? '' : 'lit'); });
+  }
+
+  function drawLines() {
+    var o = $('map').getBoundingClientRect();
+    edges.forEach(function (e) {
+      var a = e.from.getBoundingClientRect(), b = e.to.getBoundingClientRect();
+      var x1 = a.right - o.left, y1 = a.top + a.height / 2 - o.top, x2 = b.left - o.left, y2 = b.top + b.height / 2 - o.top, m = (x1 + x2) / 2;
+      e.path.setAttribute('d', 'M' + x1 + ' ' + y1 + 'C' + m + ' ' + y1 + ' ' + m + ' ' + y2 + ' ' + x2 + ' ' + y2);
+    });
+  }
+  // Also when the tab is opened: a hidden map has no size. Short columns stay in view while a long one scrolls by.
+  new ResizeObserver(drawLines).observe($('map'));
+  window.addEventListener('scroll', drawLines, { passive: true });
+
+  function renderMap(v) {
+    edges = [];
+    clear($('lines'));
+    var routes = clear($('map-routes')), agents = clear($('map-agents')), targets = clear($('map-targets'));
+    var byName = new Map();
+    v.agents.forEach(function (a) {
+      var n = node([
+        el('div', { class: 'title', text: a.name }),
+        sub(a.type + (a.where ? ' · ' + a.where : '')),
+        sub(a.description),
+        tags([plain(a.local ? 'this machine' : 'remote')].concat(a.access ? [badge(a.access.level, a.access.label)] : [], a.tags.map(plain))),
+        sub(a.credentials.join(', ')),
+      ]);
+      byName.set(a.name, n);
+      agents.appendChild(n);
+    });
+    if (!v.agents.length) agents.appendChild(none('No agents in bridge.yaml'));
+    v.routes.forEach(function (r, i) {
+      var n = node([
+        el('div', { class: 'title' }, [el('span', { class: 'num', text: i + 1 }), (PLATFORM[r.platform] || r.platform) + ' · ' + r.chat]),
+        sub(r.how),
+        el('div', { class: 'to', text: '→ ' + r.to }),
+        tags(r.senders ? r.senders.map(plain) : [badge('warn', 'anyone')]),
+      ]);
+      routes.appendChild(n);
+      connect(n, byName.get(r.to));
+    });
+    routes.appendChild(none(v.routes.length ? 'Anything else reaches no agent' : 'No routes: messages reach no agent'));
+    v.targets.forEach(function (t) {
+      var n = node([
+        el('div', { class: 'title', text: t.name }),
+        sub(t.where),
+        sub(t.description),
+      ].concat(
+        t.allow.map(function (a) { return el('code', { text: a.agent + ': ' + a.what.join(', ') }); }),
+        [
+          t.allow.length ? null : sub('No agent may use it'),
+          tags(t.asks.map(function (x) { return badge('warn', 'asks first: ' + x); })),
+          sub(t.credentials.join(', ')),
+        ]
+      ));
+      targets.appendChild(n);
+      t.allow.forEach(function (a) { connect(byName.get(a.agent), n); });
+    });
+    if (!v.targets.length) targets.appendChild(none('No tool servers in bridge.yaml'));
+    drawLines();
+  }
+
+  function renderRows(id, rows, empty) {
+    var box = clear($(id));
+    if (!rows.length) box.appendChild(el('div', { class: 'empty', text: empty }));
+    rows.forEach(function (r) { box.appendChild(el('div', { class: 'kv' }, [r[0], r[1]])); });
+  }
+  function textRow(r) { return [el('span', { text: r[0] }), el('span', { text: r[1] })]; }
+  function platforms(list) { return list.map(function (p) { return PLATFORM[p] || p; }).join(', '); }
+
+  function renderConfig(v) {
+    $('config-note').textContent = 'Running config' + (v.appliedAt ? ', applied ' + ago(v.appliedAt) : '') + '. Read-only: edit bridge.yaml to change it.' +
+      (v.tests ? ' ' + v.tests + ' routing test' + (v.tests === 1 ? ' passes.' : 's pass.') : '');
+    $('config-restart').hidden = !v.restart.length;
+    $('config-restart').textContent = 'Changed since the bridge started, and in use only after a restart (bridge service restart): ' +
+      v.restart.map(function (s) { return s === 'im' ? 'IM connections' : 'server address and data folder'; }).join(', ') + '.';
+    // Redrawn only when it changed, so what is lit or selected stays.
+    var text = JSON.stringify(v);
+    if (text === shownConfig) return;
+    shownConfig = text;
+    renderMap(v);
+    renderRows('config-people', v.people.map(function (p) {
+      return [el('span', { class: 'name' }, [badge(p.trust === 'owner' ? 'ok' : p.trust === 'external' ? 'warn' : '', p.trust), p.id]),
+        el('span', { class: 'sub', text: platforms(p.ims) || 'no IM id' })];
+    }), 'No people in bridge.yaml: every sender is a stranger.');
+    renderRows('config-ims', v.ims.map(function (c) {
+      return [el('span', { class: 'name', text: platforms([c.platform]) + (c.note ? ' · ' + c.note : '') }), el('span', { class: 'sub', text: c.credentials.join(', ') })];
+    }), 'No IM in bridge.yaml.');
+    renderRows('config-limits', v.limits.map(textRow));
+    renderRows('config-settings', v.settings.map(textRow));
+  }
+  function loadConfig() {
+    return api('/api/config').then(renderConfig).catch(function (e) { $('config-note').textContent = 'The config could not be loaded: ' + e.message; });
+  }
+
+  function showTab() {
+    var config = location.hash === '#config';
+    $('activity-view').hidden = config;
+    $('config-view').hidden = !config;
+    $(config ? 'tab-config' : 'tab-activity').setAttribute('aria-current', 'page');
+    $(config ? 'tab-activity' : 'tab-config').removeAttribute('aria-current');
+  }
+  window.addEventListener('hashchange', function () { showTab(); refresh(); });
+
   // ── loop ──
   function refresh() {
     return api('/api/overview').then(function (o) {
@@ -448,13 +644,14 @@ button:disabled { opacity: .5; cursor: default; }
       renderStatus(o.status);
       renderChoices(o.choices, o.config);
       renderSessions(o.sessions);
-      return loadTrace();
+      return $('config-view').hidden ? loadTrace() : loadConfig();
     }).catch(function () {
       var conn = clear($('conn'));
       conn.appendChild(el('span', { class: 'dot off' }));
       conn.appendChild(el('span', { text: 'bridge not reachable' }));
     });
   }
+  showTab();
   refresh();
   loadTools();
   setInterval(function () { if (!document.hidden) refresh(); }, 4000);
