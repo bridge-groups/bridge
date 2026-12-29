@@ -152,6 +152,11 @@ const StdioAgent = z
 export const AgentConfig = z.discriminatedUnion('type', [ClaudeCodeAgent, CodexAgent, WebhookAgent, A2aAgent, StdioAgent]);
 export type AgentConfig = z.infer<typeof AgentConfig>;
 
+/** Whether an agent runs on the bridge's machine (claude-code, codex, stdio) rather than behind a URL. */
+export function runsHere(agent: AgentConfig): boolean {
+  return agent.type !== 'webhook' && agent.type !== 'a2a';
+}
+
 /** An external tool server the bridge proxies: a local MCP process (stdio)… */
 const StdioToolServer = z
   .object({

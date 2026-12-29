@@ -6,7 +6,8 @@ import { SCHEMA_FILE } from './config/json-schema.ts';
 const ECHO_AGENT = fileURLToPath(new URL('../src/examples/echo-agent.mjs', import.meta.url));
 
 export const TEMPLATE = `# yaml-language-server: $schema=${SCHEMA_FILE}
-# bridge config. You or a coding agent edit it; "bridge check" lists problems and what an edit changes.
+# bridge config. Edit it, or ask an agent on this machine to in a chat with the bot: it shows you the edit to approve.
+# "bridge check" lists problems and what an edit changes.
 # A running bridge applies edits on save; edits that widen access wait for an owner to confirm them.
 version: 1
 

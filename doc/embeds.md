@@ -66,6 +66,10 @@ await bridge.start();
 - **Config changes.** `bridge.reload(cfg)` applies a new config without dropping IM connections. To hold back
   changes that widen access, as the CLI does, compare with `configChanges(running, next)`: entries with `widens`
   need someone's confirmation. `bridge.askInDms` asks people in their DMs with the bot, with buttons.
+- **Tools of your own.** `appTools` adds tools to agents' MCP endpoints, next to `send_message`. `offered(turn)` decides
+  which turns get each one, by agent and by who started the turn (`initiator`, `trust`); routes and policies don't apply
+  to them. In a call, `turn.approval(…)` asks people in the conversation first. The CLI's `read_config` and
+  `edit_config` are built this way; the library has no config tools, since it knows no config file.
 - **IMs that fail.** `start()` resolves even when an IM's `start` rejects: that IM is reported as `down` in
   `status().connections` (with the reason, secrets redacted), the config's owners get a DM on an IM that works, and
   it is tried again with backoff (`imRetry`, default 1 min doubling to 30 min) by calling `start` again. Its

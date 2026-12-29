@@ -8,6 +8,10 @@ description: Change a bridge.yaml (people, IM connections, agents, tool servers,
 Outcome: `bridge.yaml` does what the user asked and nothing more, `bridge check` passes, the file's `tests` pin
 the behaviour the user relies on, and the user knows which changes wait for their confirmation.
 
+If you have the bridge's own tools `read_config` and `edit_config` (you were reached through a chat), use those: read
+the file and its guide with the first, edit with the second. It checks the edit and asks an owner to approve it, so
+only steps 2 to 5 apply, and its answer is what you report. Otherwise:
+
 1. Read the user's `bridge.yaml` and [doc/config.md](../../../doc/config.md). The schema with every key and default
    is `doc/schema.json`; `bridge schema` prints it.
 2. Make the smallest edit that does what was asked. Keep comments and ordering, and follow the routing and policy

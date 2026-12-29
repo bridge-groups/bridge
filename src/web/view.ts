@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { AgentConfig, BridgeConfig, Policy, Route, ToolServerConfig } from '../config/schema.ts';
+import { runsHere, type AgentConfig, type BridgeConfig, type Policy, type Route, type ToolServerConfig } from '../config/schema.ts';
 import { anyGlob, globMatch, parseAddress } from '../core/address.ts';
 import { APPROVAL_TIMEOUT, PolicyEngine } from '../core/policy.ts';
 import { Router } from '../core/router.ts';
@@ -60,7 +60,7 @@ export function configView(cfg: BridgeConfig, started: BridgeConfig): ConfigView
       return {
         name,
         type: a.type,
-        local: a.type !== 'webhook' && a.type !== 'a2a',
+        local: runsHere(a),
         description: a.description,
         ...agentSettings(a),
         tags: [

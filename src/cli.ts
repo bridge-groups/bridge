@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline';
 import { Writable } from 'node:stream';
 import { homedir } from 'node:os';
 import { checkConfig, ConfigError, formatIssue, loadConfigFile } from './config/load.ts';
+import { configTools } from './config/agent-tools.ts';
 import { configChanges, describeChanges, type ConfigChange } from './config/changes.ts';
 import { AppliedConfig, askOwners, ConfigGate, configSha, UNREADABLE_RECORD } from './config/gate.ts';
 import { configJsonSchema } from './config/json-schema.ts';
@@ -346,6 +347,7 @@ async function run(configPath: string, ims: (cfg: BridgeConfig, secrets: SecretR
     agentFactory: localAgents,
     oauthStorage: keychainStorage(),
     extraRoutes: web,
+    appTools: configTools(gate, () => running),
     tempDir: TEMP_DIR,
     log,
   });

@@ -42,10 +42,15 @@ export class AppliedConfig {
 
   write(text: string) {
     mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
-    const tmp = `${this.file}.${process.pid}.tmp`;
-    writeFileSync(tmp, text, { mode: 0o600 });
-    renameSync(tmp, this.file);
+    writeWhole(this.file, text, 0o600);
   }
+}
+
+/** Write a file so that nobody ever reads half of it. */
+function writeWhole(file: string, text: string, mode: number) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, text, { mode });
+  renameSync(tmp, file);
 }
 
 export const UNREADABLE_RECORD =
@@ -148,6 +153,16 @@ export class ConfigGate {
     return r.config;
   }
 
+  /** The file's text as it is now, applied or not. */
+  text(): string {
+    return readFileSync(this.path, 'utf8');
+  }
+
+  /** What `text` would mean as the config file, against the applied one (see `review`). */
+  review(text: string): Review {
+    return review(text, this.applied.read());
+  }
+
   pending(): PendingConfig | undefined {
     return this.current?.pending;
   }
@@ -220,6 +235,19 @@ export class ConfigGate {
     this.settle(`applied by ${by}`);
     this.log(`config change ${sha} applied by ${by}`);
     return changes;
+  }
+
+  /**
+   * Write `next` over the file and apply it: an edit of `base`, the file's text when the edit was made, that the
+   * owner `by` approved. Refused when the file has changed since, so nobody else's edit is lost.
+   */
+  replace(base: string, next: string, by: string): ConfigChange[] {
+    if (this.text() !== base) throw new Error('bridge.yaml has changed since — read it again');
+    const { issues } = checkConfig(next);
+    if (issues.length) throw new Error(`bridge.yaml would be invalid:\n  - ${issues.map(formatIssue).join('\n  - ')}`);
+    const file = realpathSync(this.path); // a link to a file kept elsewhere (dotfiles) stays a link
+    writeWhole(file, next, statSync(file).mode & 0o777);
+    return this.confirm(configSha(next), by);
   }
 
   /** An owner turned the pending change down: it stays unapplied until the file changes again. */

@@ -7,7 +7,7 @@
  */
 
 // The bridge
-export { Bridge, type AuditEntry, type BridgeOptions, type ExternalSpend, type ImConnection, type PendingChoice, type SessionInfo, type ToolServerInfo } from './core/bridge.ts';
+export { Bridge, type Approval, type AppTool, type AppToolTurn, type AuditEntry, type BridgeOptions, type ExternalSpend, type ImConnection, type PendingChoice, type SessionInfo, type ToolServerInfo } from './core/bridge.ts';
 
 // Config: parse and check it, see what a change does
 export { parseConfig, checkConfig, formatIssue, ConfigError, type ConfigIssue } from './config/load.ts';
@@ -40,5 +40,6 @@ export { WebhookAgent } from './adapters/agent/webhook.ts';
 export { A2aAgent, type A2aEndpoint } from './adapters/agent/a2a.ts';
 
 // Tool servers and their OAuth sign-in
+export type { ToolResult } from './mcp/hub.ts';
 export { ToolHub, type ToolHubOptions } from './mcp/tools.ts';
 export { memoryStorage, NeedsSignIn, type OAuthStatus, type OAuthStorage, type SignInResult, type StoredAuth } from './mcp/oauth.ts';

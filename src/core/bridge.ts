@@ -74,6 +74,31 @@ interface Waiter {
   cancel(reason: string): void;
 }
 
+/** The turn an app tool is offered to or called from. */
+export interface AppToolTurn {
+  agent: string;
+  /** Who began the chain of turns: an id from `people`, or "platform:userId" for anyone else. */
+  initiator: string;
+  /** How far `initiator` is trusted; never more than `agent` in a turn another agent delegated. */
+  trust: TrustLevel;
+  /**
+   * Ask `approvers` (ids from `people`) in this conversation whether the agent may "<header>", showing `detail` as
+   * a code block. Gives who approved, or the error to hand the agent when nobody did.
+   */
+  approval(request: { header: string; detail: string; approvers: string[]; timeoutMs: number }): Promise<Approval>;
+}
+
+/** A tool the app itself offers agents, next to `send_message` and `ask_human`. */
+export interface AppTool {
+  tool: Tool;
+  /** Whether this turn gets the tool; asked again on every call. */
+  offered(turn: AppToolTurn): boolean;
+  call(args: Record<string, unknown>, turn: AppToolTurn): Promise<ToolResult>;
+}
+
+/** Who approved something, or the error to hand the agent when nobody did (or nobody may). */
+export type Approval = { by: string; refusal?: undefined } | { refusal: ToolResult };
+
 export interface BridgeOptions {
   cfg: BridgeConfig;
   store: BridgeStore;
@@ -93,6 +118,8 @@ export interface BridgeOptions {
   /** Pre-built agents (tests, or agents the app implements itself); the rest are built from cfg.agents. */
   agents?: Map<string, AgentAdapter>;
   tools?: ToolHub;
+  /** Tools the app offers agents itself, such as the CLI's for bridge.yaml. No routes or policies apply to them. */
+  appTools?: AppTool[];
   /** OAuth tokens for tool servers (default: in memory, so sign-ins last until the process ends). */
   oauthStorage?: OAuthStorage;
   /**
@@ -251,6 +278,7 @@ export class Bridge implements HubBackend {
   private readonly agents = new Map<string, AgentAdapter>();
   private readonly injectedAgents: Set<string>;
   private readonly tools: ToolHub;
+  private readonly appTools: AppTool[];
   private readonly hub: McpHub;
   private readonly logLine: (line: string, level: 'info' | 'error') => void;
   private readonly chains = new Map<string, Promise<void>>();
@@ -339,6 +367,7 @@ export class Bridge implements HubBackend {
     const oauthStorage = watchTokens(opts.oauthStorage ?? memoryStorage(), (t) => this.redactor.add(t));
     const redirectUrl = `${this.baseUrl()}/oauth/callback`;
     this.tools = opts.tools ?? new ToolHub(opts.cfg.tools, { secrets: this.secrets, oauth: { storage: oauthStorage, redirectUrl } });
+    this.appTools = opts.appTools ?? [];
     this.oauth = new OAuthFlows(() => this.cfg.tools, oauthStorage, redirectUrl, this.secrets, (server) => {
       this.trace('-', 'oauth', 'web', { server, signedIn: this.oauth.status(server) === 'signed-in' });
       this.tools.reset(server).catch((err) => this.warn(`tool server ${server} not reset: ${(err as Error).message}`));
@@ -1389,6 +1418,8 @@ export class Bridge implements HubBackend {
         },
       });
     }
+    const turn = this.appToolTurn(ctx);
+    tools.push(...this.appTools.filter((t) => t.offered(turn)).map((t) => t.tool));
     for (const server of this.tools.serverNames()) {
       if (!this.router.mayReachServer(ctx.agent, server)) continue; // don't spawn servers the agent can't use
       let list: Tool[];
@@ -1439,6 +1470,10 @@ export class Bridge implements HubBackend {
         return this.delegate(ctx, String(args.agent ?? ''), String(args.task ?? ''));
     }
 
+    const turn = this.appToolTurn(ctx, name);
+    const appTool = this.appTools.find((t) => t.tool.name === name && t.offered(turn));
+    if (appTool) return appTool.call(args, turn);
+
     const sep = name.indexOf('__');
     if (sep < 0) return { text: `unknown tool ${name}`, isError: true };
     const server = name.slice(0, sep);
@@ -1452,7 +1487,12 @@ export class Bridge implements HubBackend {
       tainted: ctx.envelope.tainted,
     });
     if (rule) {
-      const refusal = await this.approval(ctx, rule, { what: qualified, header: `run \`${qualified}\` with`, args, trace: { tool: qualified } });
+      const { refusal } = await this.approval(ctx, rule, {
+        what: qualified,
+        header: `run \`${qualified}\` with`,
+        detail: JSON.stringify(args, null, 2),
+        trace: { tool: qualified },
+      });
       if (refusal) return refusal;
     }
     const result = await this.tools.callTool(server, tool, args);
@@ -1462,30 +1502,39 @@ export class Bridge implements HubBackend {
     return { text, isError: Boolean(result.isError) };
   }
 
-  /**
-   * Asks `rule`'s approvers in the conversation before the turn does something. Returns the error to hand the
-   * agent when nobody approved (or may approve), undefined when it may go ahead.
-   */
+  /** What an app tool sees of a turn; `tool` names the tool being called, for the audit trail. */
+  private appToolTurn(ctx: TurnCtx, tool = ''): AppToolTurn {
+    const { agent, envelope } = ctx;
+    return {
+      agent,
+      initiator: envelope.initiator,
+      trust: envelope.trust,
+      approval: ({ header, detail, approvers, timeoutMs }) =>
+        this.approval(ctx, { approvers, timeoutMs }, { what: tool, header, detail, trace: { tool } }),
+    };
+  }
+
+  /** Asks `rule`'s approvers in the conversation before the turn does something. */
   private async approval(
     ctx: TurnCtx,
     rule: ApprovalRule,
-    action: { what: string; header: string; args: Record<string, unknown>; trace: Record<string, unknown> },
-  ): Promise<ToolResult | undefined> {
+    action: { what: string; header: string; detail: string; trace: Record<string, unknown> },
+  ): Promise<Approval> {
     const approvers = this.approvers(rule.approvers, ctx.envelope);
     if (!approvers.length) {
       this.trace(ctx.sessionKey, 'approval', 'nobody', { ...action.trace, approved: false });
-      return { text: `${action.what} needs an approval, but no configured person may give it (add a person with trust: owner)`, isError: true };
+      return { refusal: { text: `${action.what} needs an approval, but no configured person may give it (add a person with trust: owner)`, isError: true } };
     }
     const expires = rule.timeoutMs < 60e3 ? `${Math.round(rule.timeoutMs / 1e3)}s` : `${Math.round(rule.timeoutMs / 60e3)}m`;
     const header = `🔐 ${ctx.agent} wants to ${action.header}:`;
     const footer = `${approvers.join(', ')} can decide (expires in ${expires}).`;
     const im = this.im(ctx.thread.platform);
-    // Buttons go in one message, so long arguments are cut there; typed approvals are split like any reply.
+    // Buttons go in one message, so a long detail is cut there; typed approvals are split like any reply.
     const room = im?.sendChoice ? im.maxTextLength - header.length - footer.length - 120 : Infinity;
     const decision = await this.choose({
       key: ctx.rootKey,
       thread: ctx.thread,
-      text: `${header}\n${codeBlock(JSON.stringify(action.args, null, 2), room)}\n${footer}`,
+      text: `${header}\n${codeBlock(action.detail, room)}\n${footer}`,
       choices: [
         { label: 'Approve', value: 'approve', style: 'primary' },
         { label: 'Deny', value: 'deny', style: 'danger' },
@@ -1498,11 +1547,11 @@ export class Bridge implements HubBackend {
       signal: ctx.controller.signal,
     });
     // An approval that lands after the turn ended must not run anything for nobody.
-    if (ctx.controller.signal.aborted) return { text: 'this turn has ended', isError: true };
+    if (ctx.controller.signal.aborted) return { refusal: { text: 'this turn has ended', isError: true } };
     const approved = decision?.value === 'approve';
     this.trace(ctx.sessionKey, 'approval', decision?.by ?? 'timeout', { ...action.trace, approved });
-    if (!approved) return { text: decision ? `denied by ${decision.by}` : 'approval timed out', isError: true };
-    return undefined;
+    if (!decision) return { refusal: { text: 'approval timed out', isError: true } };
+    return approved ? { by: decision.by } : { refusal: { text: `denied by ${decision.by}`, isError: true } };
   }
 
   /**
@@ -1544,7 +1593,12 @@ export class Bridge implements HubBackend {
       // A turn started by someone outside the trusted set hands work on only with an owner's approval.
       const rule = this.policies.delegationApproval(ctx.envelope.tainted);
       if (rule) {
-        const refusal = await this.approval(ctx, rule, { what: `delegating to ${target}`, header: `delegate to \`${target}\``, args: { task }, trace: { delegate: target } });
+        const { refusal } = await this.approval(ctx, rule, {
+          what: `delegating to ${target}`,
+          header: `delegate to \`${target}\``,
+          detail: JSON.stringify({ task }, null, 2),
+          trace: { delegate: target },
+        });
         if (refusal) return refusal;
       }
       await this.store.upsertSession({
@@ -2024,11 +2078,11 @@ export class Bridge implements HubBackend {
 
 
 /**
- * `text` (JSON) as a code block that nothing inside can close: backticks become the JSON escape `.
+ * `text` as a code block that nothing inside can close: backticks become the JSON escape `.
  * Longer than `max` characters, it is cut with a note saying how much is missing and where to see it all.
  */
-export function codeBlock(json: string, max = Infinity): string {
-  let body = json.replace(/`/g, '\\u0060');
+export function codeBlock(text: string, max = Infinity): string {
+  let body = text.replace(/`/g, '\\u0060');
   if (body.length > max) {
     const keep = Math.max(0, Math.floor(max));
     body = `${body.slice(0, keep)}\n… +${body.length - keep} more characters (all of them are in the audit trail)`;

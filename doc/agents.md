@@ -15,6 +15,7 @@ endpoint offers:
 | `send_message` | post an interim update to the thread being answered (only that thread) |
 | `ask_human` | ask the initiator a question in the thread and wait for the reply |
 | `delegate` | hand a task to another agent the routes allow; trust drops to `agent`, hops +1 |
+| `read_config`, `edit_config` | read `bridge.yaml`, and edit it once an owner approved the edit in the thread; only with the `bridge` command, for an agent on its machine that an owner messaged directly ([config.md](config.md#in-a-chat)) |
 | `<server>__<tool>` | a tool of a tool server the routes allow, after approval where a policy requires it |
 
 A call can wait a long time: `ask_human` up to a day, an approval as long as its policy's `timeout`, `delegate` until

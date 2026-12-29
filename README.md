@@ -31,7 +31,8 @@ bridge chat --as me      # talk to your routes from the terminal
 
 From a clone instead: `npm install && npm run output && npm link`.
 
-Then add an IM, a real agent and a tool server:
+Then add an IM, a real agent and a tool server (once an agent on this machine answers you in chat, you can ask it for
+[changes like these](#changing-bridgeyaml) instead):
 
 ```yaml
 people:
@@ -72,10 +73,17 @@ bridge up
 
 ## Changing bridge.yaml
 
-You, or a coding agent, edit the file; a running bridge applies it on save. Edits that widen access (a new route or
-person, a changed command, a removed policy) wait until an owner confirms them: Apply / Reject in each owner's DM
-with the bot, on the dashboard, or `bridge check --apply` on this machine. Routing rules, policies, what counts as
-widening, and the `tests` a file can carry are in [doc/config.md](doc/config.md).
+**In a chat**: ask your agent, for example "let bob use claude-code in #dev". Nothing to set up: when an owner
+(`trust: owner`) messages an agent that runs on this machine (Claude Code, Codex, stdio) in any IM or in `bridge chat`,
+it can read and edit `bridge.yaml` through the bridge. It shows you the edit there, and nothing is written until an
+owner approves it.
+
+**In the file**: you, or a coding agent, edit it; a running bridge applies it on save. Edits that widen access (a new
+route or person, a changed command, a removed policy) wait until an owner confirms them: Apply / Reject in each owner's
+DM with the bot, on the dashboard, or `bridge check --apply` on this machine.
+
+Routing rules, policies, what counts as widening, and the `tests` a file can carry are in
+[doc/config.md](doc/config.md).
 
 An agent whose settings changed gets a new process for its next turn; turns already running finish on the old one.
 Changing IM credentials needs a restart.
@@ -253,7 +261,7 @@ tricks can't drive it. `bridge status`, `bridge sessions` and `bridge trace` sho
 
 ## Not planned
 
-- Commands that edit `bridge.yaml`: you or a coding agent edit the file directly.
+- Commands that edit `bridge.yaml`: you edit the file, or ask an agent to.
 - A cloud relay, or bridges on several machines sharing one bot: the `bridge` command runs on your own machine.
 
 Contributing: see [AGENTS.md](AGENTS.md).
