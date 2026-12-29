@@ -587,7 +587,7 @@ ${JSON.stringify(
   null,
   2,
 )}
-   (im:message.group_msg is only needed for routes with \`mention: false\`.)
+   (im:message.group_msg is only needed for routes with \`mention: false\`, and for reading earlier messages in groups.)
 3. Events & Callbacks:
    - Event configuration → subscription mode: "Receive events through persistent connection" (长连接),
      add event im.message.receive_v1.

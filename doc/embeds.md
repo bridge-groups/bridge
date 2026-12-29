@@ -80,7 +80,11 @@ await bridge.start();
   told once it has lasted `imQuietMs` (default 5 min) and when it is back, and whenever the adapter says messages
   since some time may be lost (`missedSince`).
 - **IM adapters.** An adapter passes on a person's message it can't read (a sticker) with `unreadable` set and no
-  text, so the bridge can tell the sender; it never reaches an agent. An adapter whose platform delivers messages sent
+  text, so the bridge can tell the sender; it never reaches an agent. `quoted` on a message that replies to an earlier
+  one lets the bridge read that one when the turn runs, and `history` reads a chat back: with it, agents get
+  `read_history` ([agents.md](agents.md#earlier-messages)). Of the built-in adapters only Feishu / Lark has them; it
+  asks for cards as they were sent (`card_msg_content_type: user_card_content`), because the flattened form the API
+  returns by default breaks code blocks and drops characters. An adapter whose platform delivers messages sent
   while the bridge was not running sets `replaysMissed`; for the others, the owners are told after a restart.
 - **Log.** `log(line, level)` receives what the bridge reports; `error` marks failures someone should look at
   (default: the console).

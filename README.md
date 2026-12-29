@@ -111,6 +111,9 @@ lost for good (Discord could not resume the session), so they can be sent again.
 - **Feishu / Lark**: `bridge feishu setup` lists the app's features, the scopes to import, and the events and
   callbacks to subscribe. Replies are message cards; headings and tables are rewritten for card markdown. People are
   mapped by open_id (`people: { alice: { feishu: ou_xxx } }`); `bridge up` prints the open_id of anyone it ignores.
+  Reply to an earlier message and the agent gets that message too, with its files. Agents on this machine can also
+  look up earlier messages of the chat they answer in, for people trusted as `member` or more
+  ([doc/agents.md](doc/agents.md#earlier-messages)); in groups this needs the scope `im:message.group_msg`.
 - **Discord**: `bridge discord setup [application id]` lists the steps in the Developer Portal and prints the invite
   link with the permissions the bot needs. Each conversation in a channel is a thread opened from its first
   message; DMs are plain. People are mapped by user id (`people: { alice: { discord: "123…" } }`). Without

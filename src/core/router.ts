@@ -24,6 +24,26 @@ export interface InboundMessage {
    * no text or files besides, the message never reaches an agent; the sender hears why when they addressed the bot.
    */
   unreadable?: string;
+  /** The earlier message this one replies to; the bridge reads it when the turn runs. */
+  quoted?: { messageId: string; load(): Promise<ChatMessage> };
+}
+
+/** An earlier message, read back from an IM. */
+export interface ChatMessage {
+  id: string;
+  /** Platform id of its sender. */
+  userId: string;
+  userName?: string;
+  /** Sent by the bridge's own bot. */
+  own: boolean;
+  /** Milliseconds since the epoch. */
+  sentAt: number;
+  text: string;
+  files?: InboundFile[];
+  /** As in InboundMessage. */
+  unreadable?: string;
+  /** Id of the message it replies to. */
+  replyTo?: string;
 }
 
 export interface InboundFile {

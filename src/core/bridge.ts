@@ -1,5 +1,5 @@
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
-import { personIdOn, type BridgeConfig, type TrustLevel } from '../config/schema.ts';
+import { personIdOn, runsHere, type BridgeConfig, type TrustLevel } from '../config/schema.ts';
 import { remoteAgents, type AgentFactory } from '../adapters/agent/index.ts';
 import { ShuttingDown, type AgentAdapter, type AgentReply, type Workspace } from '../adapters/agent/types.ts';
 import type { Choice, ImAdapter, InboundAction, LinkChange } from '../adapters/im/types.ts';
@@ -10,8 +10,9 @@ import { memoryStorage, OAuthFlows, watchTokens, type OAuthStorage } from '../mc
 import { createServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from 'node:http';
 import { dmKey, isDmKey, localBaseUrl, parseDuration, sessionSlug } from './address.ts';
 import { minTrust, newEnvelope, type ContentBlock, type Envelope } from './envelope.ts';
+import { HISTORY_LIMIT, historyPage, quoteNote } from './history.ts';
 import { PolicyEngine, type ApprovalRule } from './policy.ts';
-import { Router, type InboundFile, type InboundMessage } from './router.ts';
+import { Router, type ChatMessage, type InboundFile, type InboundMessage } from './router.ts';
 import { existsSync, mkdirSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -711,21 +712,49 @@ export class Bridge implements HubBackend {
     // The message takes its place in the thread's queue now; attachments download when its turn comes, so a
     // big file never lets a later message overtake it.
     this.schedule(key, thread.platform, this.reporting(thread, match.agent, async () => {
+      const quoted = await this.readQuoted(key, thread, senderId, match.agent, msg);
       const envelope = newEnvelope({
         sender: { kind: 'person', id: senderId, platform: msg.platform, platformUserId: msg.userId, displayName: msg.userName },
         sessionKey: key,
-        content: [{ type: 'text', text: match.text }, ...(await this.download(key, thread, msg.files ?? []))],
+        content: [{ type: 'text', text: match.text }, ...(await this.download(key, thread, [...(msg.files ?? []), ...quoted.files]))],
         trust,
         initiator: senderId,
         hops: 0,
         budgetUsd,
         tainted: trust === 'external',
       });
-      const job: Job = { sessionKey: key, agent: match.agent, text: match.text, envelope, thread };
+      const text = [match.text, quoted.note].filter(Boolean).join('\n\n');
+      const job: Job = { sessionKey: key, agent: match.agent, text, envelope, thread };
       await this.store.enqueue(envelope.id, key, job);
       await this.runJob(job);
     }));
     if (queued) await this.notify(thread, queued);
+  }
+
+  /** The earlier message this one replies to, as a note for the agent and its files. */
+  private async readQuoted(key: string, thread: ThreadRef, senderId: string, agent: string, msg: InboundMessage): Promise<{ note?: string; files: InboundFile[] }> {
+    const { quoted } = msg;
+    if (!quoted) return { files: [] };
+    // Everything in a thread replies to the thread's first message, which the agent's session there already holds.
+    if (!msg.isDM && quoted.messageId === msg.threadId && (await this.store.agentSession(key, agent))) return { files: [] };
+    let m: ChatMessage;
+    try {
+      m = await quoted.load();
+    } catch (err) {
+      this.warn(`${key}: the message being replied to could not be read: ${(err as Error)?.message ?? err}`);
+      await this.notify(thread, `⚠️ Couldn't read the message you replied to, so ${agent} only gets your own. The bridge's log says why.`);
+      return { note: '[bridge] The person is replying to an earlier message, which could not be read. If you need it, ask them what it says.', files: [] };
+    }
+    const from = this.author(thread.platform, m);
+    this.trace(key, 'quoted', senderId, { from, text: m.text, files: m.files?.map((f) => f.name) });
+    return { note: quoteNote(m, () => from), files: m.files ?? [] };
+  }
+
+  /** What agents see as the sender of an earlier message: the person's id, or the IM's name and id for anyone else. */
+  private author(platform: string, m: ChatMessage): string {
+    if (m.own) return 'the bot (you, or another agent here)';
+    const name = m.userName?.replace(/\s+/g, ' ').trim();
+    return this.person(platform, m.userId)?.id ?? (name ? `${name} (${m.userId})` : m.userId);
   }
 
   /**
@@ -1418,6 +1447,36 @@ export class Bridge implements HubBackend {
         },
       });
     }
+    if (this.mayReadHistory(ctx)) {
+      tools.push({
+        name: 'read_history',
+        description:
+          'Read earlier messages of the chat you are answering in. Your session may not hold them: a direct chat starts a ' +
+          'fresh session after a pause, and in a group you only get the messages meant for you. Look here before asking ' +
+          "when a message refers to something you don't see. Attachments are only named; to get one, ask the person to " +
+          'reply to the message that has it.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            ...(ctx.thread.isDM
+              ? {}
+              : {
+                  where: {
+                    type: 'string',
+                    enum: ['thread', 'chat'],
+                    description: 'The thread you are answering in (default), or the whole group chat, without the replies inside threads.',
+                  },
+                }),
+            limit: {
+              type: 'number',
+              description: `How many messages (default ${HISTORY_LIMIT.default}, ${HISTORY_LIMIT.min}–${HISTORY_LIMIT.max}). Long messages are cut; with fewer messages, each shows more.`,
+            },
+            cursor: { type: 'string', description: 'From the previous call, for the messages before those.' },
+          },
+        },
+        annotations: { readOnlyHint: true },
+      });
+    }
     const turn = this.appToolTurn(ctx);
     tools.push(...this.appTools.filter((t) => t.offered(turn)).map((t) => t.tool));
     for (const server of this.tools.serverNames()) {
@@ -1468,6 +1527,8 @@ export class Bridge implements HubBackend {
       }
       case 'delegate':
         return this.delegate(ctx, String(args.agent ?? ''), String(args.task ?? ''));
+      case 'read_history':
+        if (this.mayReadHistory(ctx)) return this.readHistory(ctx, args);
     }
 
     const turn = this.appToolTurn(ctx, name);
@@ -1500,6 +1561,35 @@ export class Bridge implements HubBackend {
     const text = content.map((c) => (c.type === 'text' ? c.text : `[${c.type}]`)).join('\n');
     this.trace(ctx.sessionKey, 'tool_result', qualified, { text, isError: result.isError });
     return { text, isError: Boolean(result.isError) };
+  }
+
+  /**
+   * Whether this turn may read earlier messages, which nobody meant for the bot: only one that someone trusted as a
+   * member or more started directly (a delegated turn has an agent's trust), for an agent on this machine.
+   */
+  private mayReadHistory(ctx: TurnCtx): boolean {
+    const agent = Object.hasOwn(this.cfg.agents, ctx.agent) ? this.cfg.agents[ctx.agent] : undefined;
+    const readable = Boolean(this.ims.get(ctx.thread.platform)?.im.history);
+    return readable && agent !== undefined && runsHere(agent) && minTrust(ctx.envelope.trust, 'member') === 'member';
+  }
+
+  /** Earlier messages of the turn's own chat; the agent can't name another. */
+  private async readHistory({ sessionKey, thread }: TurnCtx, args: Record<string, unknown>): Promise<ToolResult> {
+    const { limit: asked, cursor } = args;
+    const limit =
+      typeof asked === 'number' && Number.isFinite(asked)
+        ? Math.min(HISTORY_LIMIT.max, Math.max(HISTORY_LIMIT.min, Math.trunc(asked)))
+        : HISTORY_LIMIT.default;
+    const threadId = thread.isDM || args.where === 'chat' ? undefined : thread.threadId;
+    const page = await this.im(thread.platform)!.history!({
+      channelId: thread.channelId,
+      threadId,
+      limit,
+      cursor: typeof cursor === 'string' && cursor ? cursor : undefined,
+    });
+    const text = historyPage(page.messages, (m) => this.author(thread.platform, m), { cursor: page.cursor, threadId });
+    this.trace(sessionKey, 'tool_result', 'read_history', { text, isError: false });
+    return { text };
   }
 
   /** What an app tool sees of a turn; `tool` names the tool being called, for the audit trail. */

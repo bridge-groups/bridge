@@ -51,3 +51,22 @@ export function toFeishuMarkdown(md: string): string {
   }
   return out.join('\n');
 }
+
+/** The text of a card (its JSON as it was sent): title, then body, without its buttons. */
+export function cardText(card: unknown): string {
+  const out: string[] = [];
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) return node.forEach(walk);
+    if (!node || typeof node !== 'object') return;
+    const { tag, content, ...rest } = node as Record<string, unknown>;
+    if (tag === 'button') return;
+    if (typeof content === 'string' && (tag === 'markdown' || tag === 'lark_md' || tag === 'plain_text')) {
+      if (content.trim()) out.push(content);
+      return;
+    }
+    Object.values(rest).forEach(walk);
+  };
+  const { header, body, elements } = (card ?? {}) as Record<string, unknown>;
+  [header, body, elements].forEach(walk);
+  return out.join('\n');
+}

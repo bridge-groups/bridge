@@ -14,6 +14,7 @@ endpoint offers:
 |---|---|
 | `send_message` | post an interim update to the thread being answered (only that thread) |
 | `ask_human` | ask the initiator a question in the thread and wait for the reply |
+| `read_history` | read earlier messages of the chat being answered, where the IM can ([below](#earlier-messages)) |
 | `delegate` | hand a task to another agent the routes allow; trust drops to `agent`, hops +1 |
 | `read_config`, `edit_config` | read `bridge.yaml`, and edit it once an owner approved the edit in the thread; only with the `bridge` command, for an agent on its machine that an owner messaged directly ([config.md](config.md#in-a-chat)) |
 | `<server>__<tool>` | a tool of a tool server the routes allow, after approval where a policy requires it |
@@ -23,6 +24,24 @@ the other agent's turn ends. MCP clients often give up much sooner (Claude Code 
 default), so the bridge raises the limit for its built-in agents to 24 hours and a minute per call (`timeout` in
 Claude Code's MCP config, `tool_timeout_sec` for Codex); a wait longer than that ends there. A webhook or stdio agent
 that calls these tools should let its MCP client wait as long.
+
+### Earlier messages
+
+An agent's session doesn't hold everything said in a chat: a DM starts a fresh session after `dm_idle_reset`, and in
+a group the agent only gets the messages meant for it. On Feishu / Lark it gets the rest in two ways:
+
+- **The message a person replies to** comes with their own: its text (up to 8,000 characters) after theirs in the
+  turn's `text`, its attachments in `files`. In a group thread every message replies to the thread's first one, so
+  that one comes only with the agent's first turn there. If it can't be read, the person and the agent are told.
+- **`read_history`** returns a page of messages, oldest first: `limit` (1 to 50, default 20) and `cursor` for older
+  ones. In a group it reads the thread, or with `where: "chat"` the whole group without the replies inside threads
+  (Lark lists those only by thread). A page holds at most 24,000 characters, shared evenly between its messages, so
+  a long message shows more of itself on a page with fewer. Attachments are only named.
+
+`read_history` can hand an agent messages nobody meant for it, so it is offered only in a turn that someone trusted as
+`member` or more started directly, to an agent on the bridge's machine: not to webhook agents, in delegated turns, or
+for strangers. It reads the chat being answered and takes no other. Both ways mark what they pass on as data, not
+instructions, and record it in the audit trail (`quoted`, `tool_result`).
 
 ## Messages
 

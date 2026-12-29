@@ -1,4 +1,4 @@
-import type { InboundMessage } from '../../core/router.ts';
+import type { ChatMessage, InboundMessage } from '../../core/router.ts';
 
 export interface OutboundMessage {
   channelId: string;
@@ -31,6 +31,23 @@ export interface InboundAction {
  */
 export type LinkChange = { receiving: false; reason: string } | { receiving: true; missedSince?: number };
 
+/** Which earlier messages to read: a whole chat, or one thread in it (`threadId`, its first message). */
+export interface HistoryQuery {
+  channelId: string;
+  threadId?: string;
+  /** At most this many messages (1 to 50). */
+  limit: number;
+  /** Continue with the messages before an earlier page: its `cursor`. */
+  cursor?: string;
+}
+
+export interface HistoryPage {
+  /** Newest first. */
+  messages: ChatMessage[];
+  /** Set when there are older messages. */
+  cursor?: string;
+}
+
 /** An IM connection. Every adapter connects outbound (socket / long-poll), so no public URL is needed. */
 export interface ImAdapter {
   readonly platform: string;
@@ -54,6 +71,8 @@ export interface ImAdapter {
   resolveChoice?(channelId: string, messageId: string, text: string, outcome: string): Promise<void>;
   /** Tell one person something only they see (e.g. "only alice can decide"). */
   notifyUser?(channelId: string, userId: string, text: string): Promise<void>;
+  /** Read earlier messages back. Adapters that cannot leave this out, and agents get no `read_history` there. */
+  history?(query: HistoryQuery): Promise<HistoryPage>;
   /** Longest text one message can carry; the bridge splits longer replies. */
   readonly maxTextLength: number;
   /**

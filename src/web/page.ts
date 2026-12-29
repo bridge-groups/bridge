@@ -411,6 +411,7 @@ main[hidden] { display: none; }
     try { d = JSON.parse(detail); } catch (e) { return { text: detail }; }
     if (d && typeof d === 'object') {
       if (kind === 'inbound') return { text: d.text, note: 'to ' + d.agent };
+      if (kind === 'quoted') return { text: d.text || (d.files || []).join(', '), note: 'the message replied to, from ' + d.from };
       if (kind === 'reply') return { text: d.text, note: d.costUsd != null ? money(d.costUsd) : '' };
       if (kind === 'progress') return { text: d.line };
       if (kind === 'tool_call') return { text: d.name, raw: JSON.stringify(d.args, null, 2) };
