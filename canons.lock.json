@@ -1,11 +1,11 @@
 {
   "format": 1,
-  "canons": "0.3.2",
+  "canons": "0.3.3",
   "locale": "en",
-  "digest": "4761247cd3c2b9592d3f9155ac976623823b38646fcb0df02f0ca25ba2d831eb",
+  "digest": "be3d366087ef5a67207d13171e815ed7ec523a8f1ad7de373ddbabc29eb42d88",
   "hashes": {
-    ".agents/rules/canons/layout.md": "21b56ff2f242765875a753cc9637c0f9d45e4aa87e423601c63c1bfb0ed4ad1b",
+    ".agents/rules/canons/layout.md": "82b29d2edb1abf496a2588c6e158019c65a670caa848a1d4a2e97878e63fc832",
     ".agents/rules/canons/vendor.md": "e6362775c16c4c0c19d16a65cfdc140c24ba283e325aede3467384c1f75f4b14",
-    ".agents/skills/canons/SKILL.md": "01f43576cfc70e909a7656055faa71e2586f69c7ab4ce6cf66cfcce4754a83bd"
+    ".agents/skills/canons/SKILL.md": "5be0836dd47490123123e4e6bdf0c8ee8c652b7c95baf7cdfc42ced9f1ea9264"
   }
 }
