@@ -1442,7 +1442,16 @@ export class Bridge implements HubBackend {
           peers.map((p) => `${p}${this.cfg.agents[p]?.description ? ` (${this.cfg.agents[p]!.description})` : ''}`).join(', '),
         inputSchema: {
           type: 'object',
-          properties: { agent: { type: 'string', enum: peers }, task: { type: 'string' } },
+          properties: {
+            agent: { type: 'string', enum: peers },
+            task: {
+              type: 'string',
+              description:
+                "What to say to it, the way a person would just say it. Passing on someone's question or request: their " +
+                'own words, in their language, plus only what it needs to know and has no way to see. Add nothing they ' +
+                "didn't ask for: no limits, no examples, no guesses at what it can't do, no fallback answer.",
+            },
+          },
           required: ['agent', 'task'],
         },
       });

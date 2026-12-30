@@ -83,8 +83,11 @@ test('MCP: tool listing follows routes, delegate runs the peer with reduced trus
     },
   };
   const boss = scripted('boss', async (mcp) => {
-    const names = (await mcp.listTools()).tools.map((t) => t.name).sort();
-    assert.deepEqual(names, ['ask_human', 'delegate', 'fake__delete_thing', 'fake__echo', 'send_message']);
+    const { tools } = await mcp.listTools();
+    assert.deepEqual(tools.map((t) => t.name).sort(), ['ask_human', 'delegate', 'fake__delete_thing', 'fake__echo', 'send_message']);
+    // The agent is told to pass a request on as it was said.
+    const { task } = tools.find((t) => t.name === 'delegate')!.inputSchema.properties as Record<string, { description?: string }>;
+    assert.match(task?.description ?? '', /their own words/);
     await mcp.callTool({ name: 'send_message', arguments: { text: 'on it' } });
     const echoed = text(await mcp.callTool({ name: 'fake__echo', arguments: { text: 'x' } }));
     const r = text(await mcp.callTool({ name: 'delegate', arguments: { agent: 'helper', task: 'sum 1+1' } }));

@@ -15,7 +15,7 @@ endpoint offers:
 | `send_message` | post an interim update to the thread being answered (only that thread) |
 | `ask_human` | ask the initiator a question in the thread and wait for the reply |
 | `read_history` | read earlier messages of the chat being answered, where the IM can ([below](#earlier-messages)) |
-| `delegate` | hand a task to another agent the routes allow; trust drops to `agent`, hops +1 |
+| `delegate` | hand a task to another agent the routes allow, in the person's own words ([below](#delegating)); trust drops to `agent`, hops +1 |
 | `read_config`, `edit_config` | read `bridge.yaml`, and edit it once an owner approved the edit in the thread; only with the `bridge` command, for an agent on its machine that an owner messaged directly ([config.md](config.md#in-a-chat)) |
 | `<server>__<tool>` | a tool of a tool server the routes allow, after approval where a policy requires it |
 
@@ -42,6 +42,13 @@ a group the agent only gets the messages meant for it. On Feishu / Lark it gets 
 `member` or more started directly, to an agent on the bridge's machine: not to webhook agents, in delegated turns, or
 for strangers. It reads the chat being answered and takes no other. Both ways mark what they pass on as data, not
 instructions, and record it in the audit trail (`quoted`, `tool_result`).
+
+### Delegating
+
+The bridge passes the `task` of a `delegate` call on unchanged, so its wording decides how hard the other agent looks.
+The tool's description asks for the person's own words and nothing they didn't ask for: Claude once turned "ask codex
+how much quota it has left" into "report whatever you can actually see; if you cannot see it, say so", and Codex
+answered that it couldn't see it. Asked plainly a minute later, it looked the number up.
 
 ## Messages
 
