@@ -18,12 +18,22 @@ endpoint offers:
 | `delegate` | hand a task to another agent the routes allow, in the person's own words ([below](#delegating)); trust drops to `agent`, hops +1 |
 | `read_config`, `edit_config` | read `bridge.yaml`, and edit it once an owner approved the edit in the thread; only with the `bridge` command, for an agent on its machine that an owner messaged directly ([config.md](config.md#in-a-chat)) |
 | `<server>__<tool>` | a tool of a tool server the routes allow, after approval where a policy requires it |
+| `wait` | collect the result of a call that was answered "not finished yet" ([below](#calls-that-take-long)); only for an agent with a `tool_timeout` |
+
+### Calls that take long
 
 A call can wait a long time: `ask_human` up to a day, an approval as long as its policy's `timeout`, `delegate` until
 the other agent's turn ends. MCP clients often give up much sooner (Claude Code and Codex after 60 seconds by
-default), so the bridge raises the limit for its built-in agents to 24 hours and a minute per call (`timeout` in
-Claude Code's MCP config, `tool_timeout_sec` for Codex); a wait longer than that ends there. A webhook or stdio agent
-that calls these tools should let its MCP client wait as long.
+default). There are two ways out:
+
+- **The client is told to wait.** The bridge raises the limit of Claude Code and Codex to 24 hours and a minute per
+  call (`timeout` in Claude Code's MCP config, `tool_timeout_sec` for Codex); a wait longer than that ends there. A
+  webhook or stdio agent that calls these tools should let its MCP client wait as long.
+- **The bridge answers in time.** Where the client can't be told, `tool_timeout` on the agent says how long it waits
+  (`webhook` and `stdio`; unset, calls take as long as they need). A call that isn't done after five sixths of that is
+  answered `Not finished yet …` with an id. It goes on, and `wait` with that id returns its result, or
+  `Not finished yet …` again. Results are kept until the turn ends, and ending the turn cancels what is unfinished.
+  `wait` itself isn't recorded in the audit trail; the call it waits for is.
 
 ### Earlier messages
 

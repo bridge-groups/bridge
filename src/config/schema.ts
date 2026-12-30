@@ -112,12 +112,20 @@ const CodexAgent = z
   })
   .strict();
 
+/**
+ * How long the agent's MCP client waits for one tool call. A call to the bridge that takes longer (a person's answer,
+ * an approval) is answered shortly before that with "not finished yet"; the agent collects it with the `wait` tool.
+ */
+const ToolTimeout = TimerDuration.optional();
+
 const WebhookAgent = z
   .object({
     type: z.literal('webhook'),
     url: z.string().url(),
     headers: z.record(z.string(), SecretRef).default({}),
     timeout: TimerDuration.default('10m'),
+    /** Default: as long as the call needs. */
+    tool_timeout: ToolTimeout,
     description: z.string().optional(),
   })
   .strict();
@@ -145,6 +153,8 @@ const StdioAgent = z
     env: z.record(z.string(), SecretRef).default({}),
     /** A turn without a reply after this long fails (the agent is sent a cancel for it). */
     timeout: TimerDuration.default('30m'),
+    /** Default: as long as the call needs. */
+    tool_timeout: ToolTimeout,
     description: z.string().optional(),
   })
   .strict();

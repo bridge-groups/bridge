@@ -38,7 +38,14 @@ interface TurnCtx {
   thread: ThreadRef;
   /** Aborted when the turn ends (or the bridge shuts down): stops the agent, cancels its pending questions. */
   controller: AbortController;
+  /** How long a tool call may take before it is answered with "not finished yet" (undefined: as long as it needs). */
+  answerMs?: number;
+  /** Calls answered with "not finished yet", by the id the agent collects their result with (the `wait` tool). */
+  unfinished: Map<string, Promise<ToolResult>>;
 }
+
+/** What a turn is started with; the rest of its context is the bridge's own bookkeeping. */
+type TurnStart = Pick<TurnCtx, 'sessionKey' | 'rootKey' | 'agent' | 'envelope' | 'thread'>;
 
 interface TurnOpts {
   onProgress?: (l: string) => void;
@@ -249,6 +256,11 @@ const ASK_MINUTES = { default: 30, min: 1, max: 24 * 60 };
  * stuck past every wait the bridge sets.
  */
 const MCP_CALL_MS = (ASK_MINUTES.max + 1) * 60e3;
+/**
+ * For an agent whose MCP client gives up on a call sooner (AgentAdapter.toolTimeoutMs): how much of that time a call
+ * may take before the bridge answers "not finished yet". The rest is for the answer to get there.
+ */
+const ANSWER_SHARE = 5 / 6;
 
 /** How long `sessions` reuses a conversation's branch status (git is slow); turn ends and merges refresh it. */
 const BRANCH_CACHE_MS = 30e3;
@@ -1069,7 +1081,7 @@ export class Bridge implements HubBackend {
    * conversations, so each starts knowing what the ones before it cost and parallel threads cannot overrun their
    * external budget; turns they delegate run inside theirs.
    */
-  private async invoke(turn: Omit<TurnCtx, 'controller'>, text: string, agentSessionId: string | undefined, opts: TurnOpts = {}): Promise<AgentReply> {
+  private async invoke(turn: TurnStart, text: string, agentSessionId: string | undefined, opts: TurnOpts = {}): Promise<AgentReply> {
     const limited = !opts.parent && turn.envelope.trust === 'external' && this.cfg.defaults.external_budget !== 'off';
     if (!limited) return this.runTurn(turn, text, agentSessionId, opts);
     const sender = turn.envelope.initiator;
@@ -1088,9 +1100,15 @@ export class Bridge implements HubBackend {
   }
 
   /** Run one agent turn with a session-scoped MCP grant. */
-  private async runTurn(turn: Omit<TurnCtx, 'controller'>, text: string, agentSessionId: string | undefined, opts: TurnOpts): Promise<AgentReply> {
+  private async runTurn(turn: TurnStart, text: string, agentSessionId: string | undefined, opts: TurnOpts): Promise<AgentReply> {
     const adapter = this.agent(turn.agent);
-    const ctx: TurnCtx = { ...turn, controller: new AbortController() };
+    const { toolTimeoutMs } = adapter;
+    const ctx: TurnCtx = {
+      ...turn,
+      controller: new AbortController(),
+      answerMs: toolTimeoutMs === undefined ? undefined : toolTimeoutMs * ANSWER_SHARE,
+      unfinished: new Map(),
+    };
     const conversationLeft = await this.remainingBudget(ctx);
     const allowance = await this.allowance(ctx.envelope);
     const refusal = await this.budgetRefusal(ctx, conversationLeft, allowance);
@@ -1119,7 +1137,7 @@ export class Bridge implements HubBackend {
         files: ctx.envelope.content.flatMap((b) =>
           b.type === 'file' && b.path ? [{ name: b.name, path: b.path, mime: b.mime }] : [],
         ),
-        mcp: { url: grant.url, endpoint: grant.endpoint, token: grant.token, callTimeoutMs: MCP_CALL_MS },
+        mcp: { url: grant.url, endpoint: grant.endpoint, token: grant.token, callTimeoutMs: toolTimeoutMs ?? MCP_CALL_MS },
         onProgress: opts.onProgress,
         onSessionId: (id) => this.later(() => this.store.updateSession(ctx.sessionKey, { agentSession: { agent: ctx.agent, id } })),
         onNotice: (note) => void this.notify(ctx.thread, note),
@@ -1433,6 +1451,20 @@ export class Bridge implements HubBackend {
         },
       },
     ];
+    if (ctx.answerMs !== undefined) {
+      tools.push({
+        name: 'wait',
+        description:
+          'Get the result of an earlier call to one of these tools that was answered with "not finished yet". Waits for ' +
+          'it, and may itself answer "not finished yet": call it again until you have the result.',
+        inputSchema: {
+          type: 'object',
+          properties: { id: { type: 'string', description: 'The id that answer gave.' } },
+          required: ['id'],
+        },
+        annotations: { readOnlyHint: true },
+      });
+    }
     const peers = Object.keys(this.cfg.agents).filter((a) => a !== ctx.agent && this.router.allowsOutbound(ctx.agent, a));
     if (peers.length) {
       tools.push({
@@ -1508,6 +1540,44 @@ export class Bridge implements HubBackend {
   async callTool(grant: SessionGrant, name: string, args: Record<string, unknown>): Promise<ToolResult> {
     const ctx = this.active.get(grant);
     if (!ctx || ctx.controller.signal.aborted) return { text: 'this turn has ended', isError: true };
+    if (ctx.answerMs === undefined) return this.runTool(ctx, name, args);
+    if (name === 'wait') {
+      // Not in the audit trail: the call it waits for is, and polling for a day would bury everything else.
+      const id = String(args.id ?? '');
+      const call = ctx.unfinished.get(id);
+      return call ? this.answerInTime(ctx, call, ctx.answerMs, id) : { text: `no unfinished call has the id "${id}"`, isError: true };
+    }
+    // A call may fail while the agent isn't waiting for it, so its error becomes a result here.
+    const call = this.runTool(ctx, name, args).catch((err): ToolResult => ({ text: `error: ${(err as Error).message}`, isError: true }));
+    return this.answerInTime(ctx, call, ctx.answerMs);
+  }
+
+  /**
+   * The result of `call`, or, when it takes longer than `ms`, "not finished yet" and the id to collect it with (`known`
+   * when it already has one). The call goes on and its result is kept until the turn ends, so asking twice (or after
+   * a lost answer) is harmless.
+   */
+  private async answerInTime(ctx: TurnCtx, call: Promise<ToolResult>, ms: number, known?: string): Promise<ToolResult> {
+    const late = Promise.withResolvers<undefined>();
+    const timer = setTimeout(() => late.resolve(undefined), ms);
+    try {
+      const result = await Promise.race([call, late.promise]);
+      if (result) return result;
+    } finally {
+      clearTimeout(timer);
+    }
+    const id = known ?? String(ctx.unfinished.size + 1);
+    ctx.unfinished.set(id, call);
+    return {
+      text:
+        `Not finished yet: this call is still waiting (for a person, an approval or another agent). It has not failed, so ` +
+        `don't make it again. Call the "wait" tool with id "${id}" now, and again whenever it says this, until you have ` +
+        `the result. If you end your turn first, the call is cancelled.`,
+    };
+  }
+
+  /** Carry out one tool call, however long it takes. */
+  private async runTool(ctx: TurnCtx, name: string, args: Record<string, unknown>): Promise<ToolResult> {
     this.trace(ctx.sessionKey, 'tool_call', ctx.agent, { name, args });
 
     switch (name) {

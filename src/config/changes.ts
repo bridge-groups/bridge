@@ -76,7 +76,7 @@ function changedFields(a: Settings, b: Settings): string[] {
 }
 
 /** Settings that describe or pace an agent or tool server without changing what it can reach or do. */
-const INERT = new Set(['description', 'timeout', 'model']);
+const INERT = new Set(['description', 'timeout', 'tool_timeout', 'model']);
 
 /** Settings with a known order from least to most access; moving down that order narrows. */
 const LADDERS: Record<string, readonly unknown[]> = {

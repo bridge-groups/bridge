@@ -79,6 +79,11 @@ export interface Workspace {
 
 export interface AgentAdapter {
   readonly name: string;
+  /**
+   * How long the agent's MCP client waits for one tool call, when it can't be told to wait as long as the bridge may
+   * take: calls that need longer are answered with "not finished yet" and collected with the `wait` tool.
+   */
+  readonly toolTimeoutMs?: number;
   run(turn: AgentTurn): Promise<AgentReply>;
   stop?(): Promise<void>;
   /** Present when the agent keeps its work on a per-conversation branch. */

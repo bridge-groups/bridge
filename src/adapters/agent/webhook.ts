@@ -13,6 +13,7 @@ type WebhookConfig = Extract<AgentConfig, { type: 'webhook' }>;
  */
 export class WebhookAgent implements AgentAdapter {
   readonly name: string;
+  readonly toolTimeoutMs?: number;
   private readonly cfg: WebhookConfig;
 
   private readonly secrets: SecretResolver;
@@ -20,6 +21,7 @@ export class WebhookAgent implements AgentAdapter {
   constructor(name: string, cfg: WebhookConfig, secrets: SecretResolver) {
     this.name = name;
     this.cfg = cfg;
+    this.toolTimeoutMs = cfg.tool_timeout === undefined ? undefined : parseDuration(cfg.tool_timeout);
     this.secrets = secrets;
   }
 

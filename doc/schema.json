@@ -295,6 +295,9 @@
                 "default": "10m",
                 "type": "string"
               },
+              "tool_timeout": {
+                "type": "string"
+              },
               "description": {
                 "type": "string"
               }
@@ -373,6 +376,9 @@
               },
               "timeout": {
                 "default": "30m",
+                "type": "string"
+              },
+              "tool_timeout": {
                 "type": "string"
               },
               "description": {

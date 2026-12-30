@@ -26,6 +26,7 @@ interface Pending {
  */
 export class StdioAgent implements AgentAdapter {
   readonly name: string;
+  readonly toolTimeoutMs?: number;
   private readonly cfg: StdioConfig;
   private child?: ChildProcessWithoutNullStreams;
   /** Resolves when the process has exited. */
@@ -37,6 +38,7 @@ export class StdioAgent implements AgentAdapter {
   constructor(name: string, cfg: StdioConfig, secrets: SecretResolver) {
     this.name = name;
     this.cfg = cfg;
+    this.toolTimeoutMs = cfg.tool_timeout === undefined ? undefined : parseDuration(cfg.tool_timeout);
     this.secrets = secrets;
   }
 
