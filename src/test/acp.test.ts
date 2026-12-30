@@ -154,6 +154,18 @@ test('acp: the bridge\'s own tools run without asking, anything else is up to th
   assert.deepEqual(asked, []);
 });
 
+test('acp: an agent that stops at a refusal without a word: the reply says what was refused', async () => {
+  const ask = 'ASK {"toolCallId":"1","kind":"execute","title":"git push"}';
+  const run = async (text: string, fake: object = {}, cfg: object = {}) => (await acp({ stopsWhenRefused: true, ...fake }, cfg).agent.run(turn(text))).text;
+  const note = '🚫 ag stopped there: "Run git push" was not allowed.';
+  assert.equal(await run(ask), note);
+  assert.equal(await run(ask, {}, { permissions: 'deny' }), note);
+  assert.equal(await run(ask, { stopReason: 'cancelled' }), note, 'why it was cancelled, not just that it was');
+  assert.equal(await run(`SAY Pushing.\n${ask}`), `Pushing.\n\n${note}`);
+  assert.equal(await run(ask, { stopReason: 'max_tokens' }), '⚠️ ag stopped early: it reached the token limit.', 'another reason stays the reason');
+  assert.equal(await run(`${ask}\nSAY Then not.`, { stopsWhenRefused: false }), '[no]Then not.', 'an agent that goes on speaks for itself');
+});
+
 test('acp: a question with several answers is not a permission: it is refused, and the conversation hears of it', async () => {
   const options = [
     { optionId: 'red', kind: 'allow_once', name: 'Red' },

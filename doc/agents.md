@@ -124,7 +124,8 @@ agents:
   goes to the owners in the conversation with exactly what would run (`permissions: ask`, 10 minutes, whoever started
   the turn), or is refused (`permissions: deny`). A yes is for that one time; "always allow" is never chosen. A request
   that offers several one-time answers is a question rather than a permission, so it is refused and the conversation is
-  told. What the agent doesn't ask about, the bridge doesn't see.
+  told. An agent may end its turn at a no without a word; the reply then says which step was not allowed. What the agent
+  doesn't ask about, the bridge doesn't see.
 - **Instructions** go into the system prompt where the agent has a way to add to it (ACP's `systemPrompt`, or the
   preset's), else before the first message of a session.
 - **Sessions.** The bridge keeps `{"agent","id","costUsd"?}` as the agent's session id. When the agent no longer has the
@@ -151,6 +152,7 @@ What agents do differently, found by trying them:
 - **agy** offers MCP over HTTP only with `--process-per-session` before 1.5.26. It gives up on an MCP call after 3
   minutes, which only the user's own `mcp_config.json` can raise, per server. It ignores an MCP server's `instructions`.
   For an unknown session `session/resume` answers with an internal error and only `session/load` says "not found".
+  When a step is refused it ends the turn at once, with `end_turn` and no message.
   From 1.5.26 it loads tools on demand and calls them through `call_mcp_tool`; that is implemented from its
   documentation and not tried.
 - **opencode** calls MCP tools from code it writes (its `execute` tool), so when it asks, the bridge sees code, not a

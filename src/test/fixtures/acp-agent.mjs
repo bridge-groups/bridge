@@ -31,6 +31,7 @@ async function prompt(id, { sessionId, prompt: [{ text }] }) {
       const answer = new Promise((r) => answers.set(ask, r));
       send({ id: ask, method: 'session/request_permission', params: { sessionId, toolCall: JSON.parse(arg), options: fake.options ?? ONCE } });
       const { outcome } = await answer;
+      if (fake.stopsWhenRefused && outcome.optionId === 'no') break;
       update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `[${outcome.optionId ?? outcome.outcome}]` } });
     } else if (verb === 'COST') update(sessionId, { sessionUpdate: 'usage_update', used: 1, size: 2, cost: { amount: Number(arg), currency: 'USD' } });
     else if (verb === 'FAIL') return send({ id, error: { code: -32603, message: 'Internal error', data: { details: 'model overloaded' } } });

@@ -78,7 +78,7 @@ export class AcpAgent extends CodingAgent {
     const cancelled = Promise.withResolvers<undefined>();
     const { proc, acp } = this.connect(cwd, turn.signal, {
       request: (method, params) =>
-        method === 'session/request_permission' ? this.permit(turn, progress.call(params.toolCall), params.options, cancelled.promise) : undefined,
+        method === 'session/request_permission' ? this.permit(turn, progress, params, cancelled.promise) : undefined,
       notification: (method, params) => {
         if (method === 'session/update') progress.update(params.update);
       },
@@ -190,8 +190,9 @@ export class AcpAgent extends CodingAgent {
   }
 
   /** The agent asks before a tool call: the bridge's own tools may run, anything else is up to the owners. */
-  private async permit(turn: AgentTurn, call: ToolCall, options: any[], cancelled: Promise<undefined>) {
-    const pick = (kind: string) => options.filter((o) => o.kind === kind);
+  private async permit(turn: AgentTurn, progress: TurnProgress, { toolCall, options }: any, cancelled: Promise<undefined>) {
+    const call = progress.call(toolCall);
+    const pick = (kind: string) => options.filter((o: any) => o.kind === kind);
     // Only ever a one-time yes: "always" would outlive the turn, and several are a question, not a permission.
     const once = pick('allow_once');
     const allow = once.length === 1 ? once[0] : undefined;
@@ -199,6 +200,7 @@ export class AcpAgent extends CodingAgent {
     if (!allow) turn.onNotice?.(`⚠️ ${this.name} asked something the bridge can't pass on (${call.title ?? 'no title'}), so the answer was no.`);
     else if (turn.mcp.offers(bridgeTool(call) ?? '')) allowed = true;
     else if (this.cfg.permissions === 'ask') allowed = await Promise.race([turn.approve(describeAction(call)), cancelled]);
+    if (allowed === false) progress.refused(call);
     const chosen = allowed ? allow : [...pick('reject_once'), ...pick('reject_always')][0];
     return { outcome: allowed === undefined || turn.signal?.aborted || !chosen ? { outcome: 'cancelled' } : { outcome: 'selected', optionId: chosen.optionId } };
   }
@@ -270,6 +272,8 @@ class TurnProgress {
   private text = '';
   /** A step came after `text`: what the agent says next is a new message. */
   private stepped = false;
+  /** The step that was refused, until the agent says something after it. */
+  private refusedStep?: string;
   /** Cost of the session before this turn and now. */
   private costBefore: number;
   private cost?: number;
@@ -300,6 +304,7 @@ class TurnProgress {
         // Like Claude Code and Codex, the reply is the agent's last message, not what it said between steps.
         if (this.stepped) this.text = '';
         this.stepped = false;
+        this.refusedStep = undefined;
         this.text += u.content.text;
         return;
       case 'tool_call':
@@ -329,12 +334,21 @@ class TurnProgress {
     return known;
   }
 
+  /** The agent was told no. Some (agy) end the turn right there, without a word and as if it had simply ended. */
+  refused(call: ToolCall) {
+    this.refusedStep = describeStep(call);
+  }
+
   reply(agent: string, stopReason: string): AgentReply {
     const costUsd = this.spent();
     // The last update can arrive with the answer: a turn that finished anyway keeps its reply.
     if (this.stoppedOverBudget && stopReason === 'cancelled') return { text: overBudget(this.turn), costUsd };
     const why = STOPPED[stopReason] ?? (stopReason === 'end_turn' ? undefined : stopReason);
-    return { text: [this.text.trim(), why && `⚠️ ${agent} stopped early: ${why}.`].filter(Boolean).join('\n\n'), costUsd };
+    const note =
+      this.refusedStep && ['end_turn', 'cancelled'].includes(stopReason)
+        ? `🚫 ${agent} stopped there: "${this.refusedStep}" was not allowed.`
+        : why && `⚠️ ${agent} stopped early: ${why}.`;
+    return { text: [this.text.trim(), note].filter(Boolean).join('\n\n'), costUsd };
   }
 
   /** The session as the bridge stores it, for the conversation's next turn. */
