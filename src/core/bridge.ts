@@ -1,7 +1,7 @@
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { personIdOn, runsHere, type BridgeConfig, type TrustLevel } from '../config/schema.ts';
 import { remoteAgents, type AgentFactory } from '../adapters/agent/index.ts';
-import { ShuttingDown, type AgentAdapter, type AgentReply, type Workspace } from '../adapters/agent/types.ts';
+import { ShuttingDown, type AgentAction, type AgentAdapter, type AgentReply, type Workspace } from '../adapters/agent/types.ts';
 import type { Choice, ImAdapter, InboundAction, LinkChange } from '../adapters/im/types.ts';
 import { randomUUID } from 'node:crypto';
 import { McpHub, type HubBackend, type SessionGrant, type ToolResult } from '../mcp/hub.ts';
@@ -11,7 +11,7 @@ import { createServer, type IncomingMessage, type Server as HttpServer, type Ser
 import { dmKey, isDmKey, localBaseUrl, parseDuration, sessionSlug } from './address.ts';
 import { minTrust, newEnvelope, type ContentBlock, type Envelope } from './envelope.ts';
 import { HISTORY_LIMIT, historyPage, quoteNote } from './history.ts';
-import { PolicyEngine, type ApprovalRule } from './policy.ts';
+import { APPROVAL_TIMEOUT, PolicyEngine, type ApprovalRule } from './policy.ts';
 import { Router, type ChatMessage, type InboundFile, type InboundMessage } from './router.ts';
 import { existsSync, mkdirSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -38,6 +38,8 @@ interface TurnCtx {
   thread: ThreadRef;
   /** Aborted when the turn ends (or the bridge shuts down): stops the agent, cancels its pending questions. */
   controller: AbortController;
+  /** The bridge's tools the agent was told of, by name. */
+  offered: Set<string>;
   /** How long a tool call may take before it is answered with "not finished yet" (undefined: as long as it needs). */
   answerMs?: number;
   /** Calls answered with "not finished yet", by the id the agent collects their result with (the `wait` tool). */
@@ -120,7 +122,7 @@ export interface BridgeOptions {
   redactor?: Redactor;
   /**
    * Builds agents from cfg.agents (default: remote ones only). Pass `localAgents` from the `/local` entry point
-   * to run claude-code and stdio agents on this machine.
+   * to also run the ones that work on this machine (claude-code, codex, acp, stdio).
    */
   agentFactory?: AgentFactory;
   /** Pre-built agents (tests, or agents the app implements itself); the rest are built from cfg.agents. */
@@ -1106,6 +1108,7 @@ export class Bridge implements HubBackend {
     const ctx: TurnCtx = {
       ...turn,
       controller: new AbortController(),
+      offered: new Set(),
       answerMs: toolTimeoutMs === undefined ? undefined : toolTimeoutMs * ANSWER_SHARE,
       unfinished: new Map(),
     };
@@ -1137,7 +1140,14 @@ export class Bridge implements HubBackend {
         files: ctx.envelope.content.flatMap((b) =>
           b.type === 'file' && b.path ? [{ name: b.name, path: b.path, mime: b.mime }] : [],
         ),
-        mcp: { url: grant.url, endpoint: grant.endpoint, token: grant.token, callTimeoutMs: toolTimeoutMs ?? MCP_CALL_MS },
+        mcp: {
+          url: grant.url,
+          endpoint: grant.endpoint,
+          token: grant.token,
+          callTimeoutMs: toolTimeoutMs ?? MCP_CALL_MS,
+          offers: (tool) => ctx.offered.has(tool),
+        },
+        approve: (action) => this.approveForAgent(ctx, action),
         onProgress: opts.onProgress,
         onSessionId: (id) => this.later(() => this.store.updateSession(ctx.sessionKey, { agentSession: { agent: ctx.agent, id } })),
         onNotice: (note) => void this.notify(ctx.thread, note),
@@ -1429,6 +1439,12 @@ export class Bridge implements HubBackend {
   async listTools(grant: SessionGrant): Promise<Tool[]> {
     const ctx = this.active.get(grant);
     if (!ctx || ctx.controller.signal.aborted) return [];
+    const tools = await this.toolsFor(ctx);
+    for (const t of tools) ctx.offered.add(t.name);
+    return tools;
+  }
+
+  private async toolsFor(ctx: TurnCtx): Promise<Tool[]> {
     const tools: Tool[] = [
       {
         name: 'send_message',
@@ -1721,6 +1737,22 @@ export class Bridge implements HubBackend {
     this.trace(ctx.sessionKey, 'approval', decision?.by ?? 'timeout', { ...action.trace, approved });
     if (!decision) return { refusal: { text: 'approval timed out', isError: true } };
     return approved ? { by: decision.by } : { refusal: { text: `denied by ${decision.by}`, isError: true } };
+  }
+
+  /**
+   * An agent asks for permission to do something its own settings don't simply allow (AgentTurn.approve). The owners
+   * decide in the conversation: it happens on the bridge's machine, whoever started the turn.
+   */
+  private async approveForAgent(ctx: TurnCtx, { action, detail }: AgentAction): Promise<boolean> {
+    const owners = Object.entries(this.cfg.people).flatMap(([id, p]) => (p.trust === 'owner' ? [id] : []));
+    const { refusal } = await this.approval(
+      ctx,
+      { approvers: owners, timeoutMs: parseDuration(APPROVAL_TIMEOUT) },
+      { what: action, header: action, detail, trace: { action, detail } },
+    );
+    // Nobody was asked, so nobody would know why the agent couldn't go on.
+    if (!owners.length) await this.notify(ctx.thread, `⚠️ ${ctx.agent} wanted to ${action}, but nobody may approve it: add a person with trust: owner.`);
+    return !refusal;
   }
 
   /**

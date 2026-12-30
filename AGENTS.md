@@ -99,9 +99,9 @@ src/                     all source code
   mcp/                   per-turn MCP hub, external tool servers (stdio / HTTP), OAuth sign-in
   web/                   the CLI's dashboard (JSON API + one self-contained page), built on Bridge's public methods
   adapters/im/           Slack, Feishu / Lark, Telegram, local console (+ Markdown renderers)
-  adapters/agent/        webhook and a2a (remote); claude-code and codex (cli-agent.ts) and stdio (local, opt-in);
-                         coding-agent.ts: worktrees and sessions of the first two, agent-process.ts: process groups;
-                         protocol.ts is the webhook / stdio wire format
+  adapters/agent/        webhook and a2a (remote); claude-code and codex (cli-agent.ts), acp (acp-presets.ts: the agents
+                         it knows) and stdio (local, opt-in); coding-agent.ts: worktrees and sessions of the first
+                         three, agent-process.ts: process groups; protocol.ts is the webhook / stdio wire format
   examples/              example agents (shipped)
   test/                  node:test suites, helpers and fixtures (not shipped)
 doc/                     documentation and reference files (schema.json is generated: `bridge schema`)

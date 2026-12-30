@@ -30,6 +30,20 @@ test('local agent route from IM must name senders', () => {
   parseConfig(base + `routes:\n  - { from: "slack:#dev", when: { sender: anyone }, to: cc }\n`);
 });
 
+test('an acp agent is a preset or a command, and runs on this machine', () => {
+  const agent = (settings: string) => () => parseConfig(base.replace('cc: { type: claude-code }', `cc: { type: acp, ${settings} }`));
+  const cc = agent('preset: agy')().agents.cc!;
+  assert.ok(cc.type === 'acp' && cc.permissions === 'ask' && cc.worktree === false);
+  agent('command: gemini, args: [--acp]')();
+  assert.throws(agent('mode: plan'), (e: unknown) => e instanceof ConfigError && /agents\.cc\.command: needs a command, or a preset/.test(e.message));
+  assert.throws(agent('preset: nope'), ConfigError);
+  assert.throws(agent('preset: agy, env: { KEY: "ghp_0123456789abcdef0123456789abcdef0123" }'), ConfigError, 'a credential written out');
+  assert.throws(
+    () => parseConfig(base.replace('type: claude-code', 'type: acp, preset: agy') + `routes:\n  - { from: "slack:#dev", to: cc }\n`),
+    (e: unknown) => e instanceof ConfigError && /needs when.sender/.test(e.message),
+  );
+});
+
 test('unknown references are reported', () => {
   assert.throws(
     () => parseConfig(base + `routes:\n  - { from: "slack:#dev", when: { sender: [bob] }, to: nope }\n  - { from: cc, to: [ghost.*] }\n`),

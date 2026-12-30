@@ -26,7 +26,7 @@ const BRIDGE_PROMPT = `You are being reached through bridge. Messages come from 
 - Keep chat replies short and readable; the conversation is a chat thread, not a terminal.
 - Reply in the language of the person's own message, even when bridge notes like this one, attached files, screenshots or tool output are in another language. If their message has no words, use the language of their earlier messages.`;
 
-/** The settings every coding agent shares (claude-code, codex). */
+/** The settings every coding agent shares (claude-code, codex, acp). */
 export interface CodingAgentConfig {
   cwd?: string;
   /** Give every conversation its own git worktree + branch. */
@@ -39,7 +39,7 @@ export interface CodingAgentConfig {
 /**
  * A coding agent on this machine: a process per turn, resuming the agent's own session across the turns of a
  * conversation. Optionally gives each conversation its own git worktree, with status / merge / discard / pr. How the
- * process is talked to is up to the subclass (CliAgent: prompt in, events out).
+ * process is talked to is up to the subclass: CliAgent (prompt in, events out) or AcpAgent (a two-way protocol).
  */
 export abstract class CodingAgent implements AgentAdapter {
   readonly name: string;

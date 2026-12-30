@@ -49,6 +49,11 @@ agents:
   #   type: codex
   #   cwd: ~/code/my-app
   #   sandbox: workspace-write
+  # agy:                     # Google Antigravity CLI, over ACP; other agents: preset: opencode, or command + args
+  #   type: acp
+  #   preset: agy
+  #   cwd: ~/code/my-app
+  #   mode: accept-edits
   # data-agent:
   #   type: webhook
   #   url: http://localhost:8080/agent

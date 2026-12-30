@@ -72,7 +72,7 @@ const ImConfig = z
   .strict()
   .default({});
 
-/** Settings of the coding agents that run as a CLI per turn (claude-code, codex). */
+/** Settings of the coding agents that run as a process per turn (claude-code, codex, acp). */
 const codingAgentFields = {
   cwd: z.string().optional(),
   model: z.string().optional(),
@@ -112,11 +112,39 @@ const CodexAgent = z
   })
   .strict();
 
+/** ACP agents the bridge knows how to start (adapters/agent/acp-presets.ts). */
+export const ACP_PRESETS = ['agy', 'opencode'] as const;
+
 /**
  * How long the agent's MCP client waits for one tool call. A call to the bridge that takes longer (a person's answer,
  * an approval) is answered shortly before that with "not finished yet"; the agent collects it with the `wait` tool.
  */
 const ToolTimeout = TimerDuration.optional();
+
+/** Any local agent that speaks the Agent Client Protocol over stdio (https://agentclientprotocol.com). */
+const AcpAgent = z
+  .object({
+    type: z.literal('acp'),
+    /** An agent the bridge knows how to start: agy (Google Antigravity CLI) or opencode. Others need `command`. */
+    preset: z.enum(ACP_PRESETS).optional(),
+    /** Path to the agent's executable (default: the preset's). */
+    command: z.string().optional(),
+    /** Its arguments, such as the one that makes it speak ACP; with a preset, added to the preset's own. */
+    args: z.array(z.string()).default([]),
+    env: z.record(z.string(), SecretRef).default({}),
+    /** The agent's mode, by its own name for it (agy: default, accept-edits, auto, plan; opencode: build, plan). */
+    mode: z.string().optional(),
+    /**
+     * What happens when the agent asks before doing something: ask (an owner decides in the conversation) or deny.
+     * What it asks about is up to its mode and its own settings.
+     */
+    permissions: z.enum(['ask', 'deny']).default('ask'),
+    /** Default: the preset's, else 60s. */
+    tool_timeout: ToolTimeout,
+    ...codingAgentFields,
+  })
+  .strict()
+  .refine((a) => a.preset !== undefined || a.command !== undefined, { path: ['command'], error: 'needs a command, or a preset' });
 
 const WebhookAgent = z
   .object({
@@ -159,10 +187,10 @@ const StdioAgent = z
   })
   .strict();
 
-export const AgentConfig = z.discriminatedUnion('type', [ClaudeCodeAgent, CodexAgent, WebhookAgent, A2aAgent, StdioAgent]);
+export const AgentConfig = z.discriminatedUnion('type', [ClaudeCodeAgent, CodexAgent, AcpAgent, WebhookAgent, A2aAgent, StdioAgent]);
 export type AgentConfig = z.infer<typeof AgentConfig>;
 
-/** Whether an agent runs on the bridge's machine (claude-code, codex, stdio) rather than behind a URL. */
+/** Whether an agent runs on the bridge's machine (claude-code, codex, acp, stdio) rather than behind a URL. */
 export function runsHere(agent: AgentConfig): boolean {
   return agent.type !== 'webhook' && agent.type !== 'a2a';
 }

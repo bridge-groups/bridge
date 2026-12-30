@@ -141,6 +141,7 @@ test('changes: an agent or tool server is compared setting by setting', () => {
 agents:
   cc: { type: claude-code, permission_mode: acceptEdits, allowed_tools: ["Bash(git status:*)", "Bash(npm test:*)"], worktree: true }
   cx: { type: codex, sandbox: workspace-write }
+  ag: { type: acp, preset: agy, permissions: ask, mode: plan }
   peer: { type: a2a, url: "https://agents.example.com/peer", headers: { Authorization: "Bearer \${secret:peer}" } }
 tools:
   gh: { url: "https://example.com/mcp" }
@@ -177,6 +178,12 @@ routes:
   assert.deepEqual(change('peer", headers', 'peer", description: "finds papers", timeout: 1h, headers'), { widens: false, fields: ['description', 'timeout'] });
   assert.equal(change('agents.example.com/peer', 'agents.example.org/peer').widens, true);
   assert.equal(change('secret:peer}', 'secret:admin}').widens, true);
+  // An ACP agent: its modes are its own, so any other one may allow more.
+  assert.equal(change('permissions: ask', 'permissions: deny').widens, false);
+  assert.equal(change('mode: plan', 'mode: auto').widens, true);
+  assert.equal(change('preset: agy', 'preset: opencode').widens, true);
+  assert.equal(change('preset: agy', 'preset: agy, args: [--yolo]').widens, true);
+  assert.deepEqual(change('preset: agy', 'preset: agy, tool_timeout: 1h'), { widens: false, fields: ['tool_timeout'] });
   // Changing the type replaces the agent's settings wholesale.
   assert.equal(change('cx: { type: codex, sandbox: workspace-write }', 'cx: { type: stdio, command: "true" }').widens, true);
 });

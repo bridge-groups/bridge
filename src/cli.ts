@@ -19,6 +19,7 @@ import { Redactor } from './core/redact.ts';
 import { envRefs, type SecretResolver } from './core/secrets.ts';
 import { localAgents } from './adapters/agent/local.ts';
 import { A2aAgent } from './adapters/agent/a2a.ts';
+import { AcpAgent } from './adapters/agent/acp.ts';
 import { keychainStorage } from './keychain-oauth.ts';
 import { FailedIm } from './adapters/im/failed.ts';
 import { LocalConsoleAdapter } from './adapters/im/local.ts';
@@ -192,7 +193,7 @@ async function main() {
       const cutoff = Date.now() - parseDuration(values['older-than']!);
       let count = 0;
       for (const [name, agent] of Object.entries(cfg.agents)) {
-        if ((agent.type !== 'claude-code' && agent.type !== 'codex') || !agent.worktree) continue;
+        if (!('worktree' in agent) || !agent.worktree) continue;
         const baseCwd = expandHome(agent.cwd ?? process.cwd());
         if (prune) {
           const isIdle = (slug: string) => (sessions.get(slug)?.last_active ?? 0) <= cutoff;
@@ -438,6 +439,8 @@ async function doctor(configPath: string) {
   for (const [name, a] of Object.entries(c.agents)) {
     if (a.type === 'claude-code' || a.type === 'codex') {
       await check(`agent ${name}`, () => execFileSync(a.command, ['--version'], { encoding: 'utf8' }).trim());
+    } else if (a.type === 'acp') {
+      await check(`agent ${name}`, () => new AcpAgent(name, a, keychainSecrets).describe());
     } else if (a.type === 'stdio') {
       await check(`agent ${name}`, () => execFileSync('which', [a.command], { encoding: 'utf8' }).trim());
     } else if (a.type === 'a2a') {

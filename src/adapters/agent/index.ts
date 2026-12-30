@@ -13,7 +13,7 @@ export type AgentFactory = (
 
 /**
  * Agents that run elsewhere and are reached over the network. Agents that run code on this machine
- * (claude-code, codex, stdio) come from `localAgents` in the `/local` entry point, which an embedding app opts into.
+ * (claude-code, codex, acp, stdio) come from `localAgents` in the `/local` entry point, which an embedding app opts into.
  */
 export const remoteAgents: AgentFactory = (name, cfg, { secrets }) => {
   if (cfg.type === 'webhook') return new WebhookAgent(name, cfg, secrets);

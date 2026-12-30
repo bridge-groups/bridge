@@ -111,6 +111,11 @@ function agentSettings(a: AgentConfig): Pick<ConfigView['agents'][number], 'wher
       const level = a.sandbox === 'danger-full-access' ? 'err' : a.sandbox === 'workspace-write' ? 'warn' : 'ok';
       return { where: a.cwd, access: { label: a.sandbox, level }, credentials: credential(a.git_token) };
     }
+    case 'acp': {
+      // Modes are the agent's own, so how far one goes is unknown here.
+      const access = { label: a.mode ?? 'its default mode', level: 'warn' as const };
+      return { where: a.cwd, access, credentials: unique([...referenced(a.env), ...credential(a.git_token)]) };
+    }
     case 'stdio':
       return { where: a.command, credentials: referenced(a.env) };
     case 'webhook':
@@ -120,11 +125,13 @@ function agentSettings(a: AgentConfig): Pick<ConfigView['agents'][number], 'wher
 }
 
 function agentTags(a: AgentConfig): string[] {
-  if (a.type !== 'claude-code' && a.type !== 'codex') return [];
+  if (!('worktree' in a)) return [];
   const allowed = a.type === 'claude-code' ? a.allowed_tools.length : 0;
   return [
+    ...(a.type === 'acp' ? [a.preset ?? a.command!] : []),
     ...(a.model ? [a.model] : []),
     ...(a.worktree ? ['own worktree'] : []),
+    ...(a.type === 'acp' ? [a.permissions === 'ask' ? 'owners approve what it asks for' : 'what it asks for is denied'] : []),
     ...(allowed ? [`${allowed} pre-approved tool${allowed === 1 ? '' : 's'}`] : []),
   ];
 }

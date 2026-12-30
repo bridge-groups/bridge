@@ -1,8 +1,9 @@
 # Writing an agent
 
 An agent is anything that takes a turn (a message and its context) and returns a reply. Claude Code and Codex are
-built in; any other agent is a **webhook** (an HTTP service), a **stdio** process (a long-running local program), or
-an **A2A** agent (a remote service speaking the Agent2Agent protocol, below).
+built in, and a local coding agent that speaks the Agent Client Protocol needs only configuration (**acp**,
+[below](#acp-agents)). Any other agent is a **webhook** (an HTTP service), a **stdio** process (a long-running local
+program), or an **A2A** agent (a remote service speaking the Agent2Agent protocol, [below](#a2a-agents)).
 
 ## What every turn gets
 
@@ -30,10 +31,10 @@ default). There are two ways out:
   call (`timeout` in Claude Code's MCP config, `tool_timeout_sec` for Codex); a wait longer than that ends there. A
   webhook or stdio agent that calls these tools should let its MCP client wait as long.
 - **The bridge answers in time.** Where the client can't be told, `tool_timeout` on the agent says how long it waits
-  (`webhook` and `stdio`; unset, calls take as long as they need). A call that isn't done after five sixths of that is
-  answered `Not finished yet …` with an id. It goes on, and `wait` with that id returns its result, or
-  `Not finished yet …` again. Results are kept until the turn ends, and ending the turn cancels what is unfinished.
-  `wait` itself isn't recorded in the audit trail; the call it waits for is.
+  (`acp`: the preset's, else `60s`; `webhook` and `stdio`: unset, so calls take as long as they need). A call that
+  isn't done after five sixths of that is answered `Not finished yet …` with an id. It goes on, and `wait` with that id
+  returns its result, or `Not finished yet …` again. Results are kept until the turn ends, and ending the turn cancels
+  what is unfinished. `wait` itself isn't recorded in the audit trail; the call it waits for is.
 
 ### Earlier messages
 
@@ -62,7 +63,7 @@ answered that it couldn't see it. Asked plainly a minute later, it looked the nu
 
 ## Messages
 
-Both kinds of agent exchange the same JSON messages ([protocol.ts](../src/adapters/agent/protocol.ts)):
+Webhook and stdio agents exchange the same JSON messages ([protocol.ts](../src/adapters/agent/protocol.ts)):
 
 - **bridge → agent**: `{"type":"turn","text","session_id","budget_usd","files","envelope","mcp":{"url"}}`.
   - `session_id` is what the agent returned last time in this conversation, or null.
@@ -91,6 +92,71 @@ lines carrying the same `id`, and may work on several turns at once. When a turn
 the agent's `timeout` (default `30m`), the bridge writes `{"type":"cancel","id"}` and ignores anything that comes
 back for that id. Lines that aren't JSON are ignored, and stderr goes to the bridge's log. See
 [src/examples/echo-agent.mjs](../src/examples/echo-agent.mjs).
+
+## ACP agents
+
+`type: acp` drives a local agent over the [Agent Client Protocol](https://agentclientprotocol.com) version 1, the way
+editors do ([acp.ts](../src/adapters/agent/acp.ts)): JSON-RPC over the agent's stdio, one process per turn.
+
+```yaml
+agents:
+  agy: { type: acp, preset: agy, cwd: ~/code/my-app, mode: accept-edits }
+  other: { type: acp, command: other-agent, args: [--acp], cwd: ~/code/my-app }
+```
+
+- **What it needs.** The agent must take MCP servers over HTTP (`mcpCapabilities.http`), which is how it gets the
+  bridge's tools, and should be able to reopen sessions (`session/resume` or `session/load`): without that it forgets
+  the conversation after every reply. `bridge doctor` starts the agent and reports both.
+- **Presets** know the command, its arguments and the agent's peculiarities. With a preset, `command` replaces only the
+  executable and `args` are added to the preset's.
+
+  | preset | runs | checked with | mode unless set | `tool_timeout` | reports cost |
+  |---|---|---|---|---|---|
+  | `agy` | `agy acp --process-per-session` | 1.5.25 | `default` | `3m` | no |
+  | `opencode` | `opencode acp` | 2.2.1 (with a stand-in model) | opencode's own | `60s` | yes, at the end of a turn |
+
+- **`mode` and `model`** are the agent's own names. An unknown one fails the turn with the names there are. A session
+  may keep the mode it was last given, even after a restart (agy's do, hence its preset mode), so removing `mode` from
+  an agent without a preset mode can leave its open conversations in the old one.
+- **Permissions.** When the agent asks (`session/request_permission`), the bridge's own tools are allowed at once: the
+  bridge applies its routes and policies to them anyway. They are recognised by the tool's programmatic `name` and only
+  if the bridge offered that tool in this turn, never by the title, which can be the model's own words. Anything else
+  goes to the owners in the conversation with exactly what would run (`permissions: ask`, 10 minutes, whoever started
+  the turn), or is refused (`permissions: deny`). A yes is for that one time; "always allow" is never chosen. A request
+  that offers several one-time answers is a question rather than a permission, so it is refused and the conversation is
+  told. What the agent doesn't ask about, the bridge doesn't see.
+- **Instructions** go into the system prompt where the agent has a way to add to it (ACP's `systemPrompt`, or the
+  preset's), else before the first message of a session.
+- **Sessions.** The bridge keeps `{"agent","id","costUsd"?}` as the agent's session id. When the agent no longer has the
+  session, a new one starts and the conversation is told; when the config now names another agent, it starts silently.
+- **Cost** is the session's running total in USD (`usage_update`); the bridge charges a turn with the difference to the
+  total it kept. An agent that reports none isn't limited by budgets.
+- **Stopping** sends `session/cancel`, gives the agent 2 seconds to note it in its session, then ends the process and
+  what it started. After its reply the agent gets 3 seconds to exit by itself.
+
+### Adding a preset
+
+An agent that works with `command` and `args` needs none. One that needs more gets an entry in
+[acp-presets.ts](../src/adapters/agent/acp-presets.ts) and its name in `ACP_PRESETS`
+([schema.ts](../src/config/schema.ts)); a preset is data, so an agent that needs code of its own shows that something
+is missing in `acp.ts`. Check with the agent itself:
+
+1. `bridge doctor` with `command` and `args`: does it start, take MCP over HTTP, reopen sessions?
+2. A conversation through `bridge chat`: does it call `send_message` without asking anyone, and remember the
+   conversation in the next turn?
+3. An `ask_human` answered later than its MCP client waits: does it use `wait`? Its limit is the preset's `toolTimeout`.
+
+What agents do differently, found by trying them:
+
+- **agy** offers MCP over HTTP only with `--process-per-session` before 1.5.26. It gives up on an MCP call after 3
+  minutes, which only the user's own `mcp_config.json` can raise, per server. It ignores an MCP server's `instructions`.
+  For an unknown session `session/resume` answers with an internal error and only `session/load` says "not found".
+  From 1.5.26 it loads tools on demand and calls them through `call_mcp_tool`; that is implemented from its
+  documentation and not tried.
+- **opencode** calls MCP tools from code it writes (its `execute` tool), so when it asks, the bridge sees code, not a
+  tool, and asks an owner even for the bridge's own tools. By default it runs nearly everything without asking.
+- **gemini** 0.72.0 (`gemini --acp`) never answered `initialize`; why is unknown. This is why every step before the
+  prompt has a time limit.
 
 ## A2A agents
 

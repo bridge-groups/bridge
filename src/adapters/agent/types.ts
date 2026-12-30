@@ -15,9 +15,15 @@ export interface AgentTurn {
    * carries the token in its path; `endpoint` is the same server for clients that send the token as
    * `Authorization: Bearer <token>` instead, which keeps it out of a command line. `callTimeoutMs` is how long one
    * call may wait for its result (an answer from a person, an approval, a delegated turn): agents whose MCP client
-   * gives up sooner by default are told to allow this much.
+   * gives up sooner by default are told to allow this much. `offers` says whether the agent was told of a bridge tool
+   * of that name: the bridge's own policies decide about those, so the agent needn't ask for permission to use them.
    */
-  mcp: { url: string; endpoint: string; token: string; callTimeoutMs: number };
+  mcp: { url: string; endpoint: string; token: string; callTimeoutMs: number; offers: (tool: string) => boolean };
+  /**
+   * Ask in the conversation whether the agent may do something its own settings leave to a person. Resolves false when
+   * it is denied, nobody answers in time, nobody may decide, or the turn ends first.
+   */
+  approve: (action: AgentAction) => Promise<boolean>;
   /** Short progress lines ("Reading src/…"). */
   onProgress?: (line: string) => void;
   /** The agent's session id, as soon as it is known (lets a crashed turn be resumed). */
@@ -31,6 +37,14 @@ export interface AgentTurn {
   resume?: boolean;
   /** Ends the turn; its reason is a ShuttingDown when the bridge is stopping and the turn resumes on the next start. */
   signal?: AbortSignal;
+}
+
+/** Something an agent asks permission for. */
+export interface AgentAction {
+  /** What it wants to do, continuing "claude wants to …": "run a command". */
+  action: string;
+  /** Exactly what, for the person deciding: the command, the edit. */
+  detail: string;
 }
 
 /** Why a turn ended when the bridge shuts down: it resumes on the next start, so work running elsewhere can go on. */

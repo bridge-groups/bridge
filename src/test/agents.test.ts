@@ -23,7 +23,7 @@ function turn(text: string, extra: Partial<AgentTurn> = {}): AgentTurn {
     sender: { kind: 'person', id: 'alice', platform: 'slack', platformUserId: 'U1' },
     sessionKey: 'slack:C1:T1', content: [{ type: 'text', text }], trust: 'owner', initiator: 'alice', hops: 0, tainted: false,
   });
-  return { envelope, text, mcp: { url: 'http://127.0.0.1:1/mcp/t', endpoint: 'http://127.0.0.1:1/mcp', token: 't', callTimeoutMs: 60e3 }, ...extra };
+  return { envelope, text, mcp: { url: 'http://127.0.0.1:1/mcp/t', endpoint: 'http://127.0.0.1:1/mcp', token: 't', callTimeoutMs: 60e3, offers: () => false }, approve: async () => false, ...extra };
 }
 
 
@@ -86,7 +86,7 @@ while [ $# -gt 0 ]; do [ "$1" = "--mcp-config" ] && config="$2"; shift; done
 printf '{"type":"result","result":%s,"session_id":"S1"}\\n' "$(${JSON.stringify(process.execPath)} -e 'process.stdout.write(JSON.stringify(require("node:fs").readFileSync(process.argv[1], "utf8")))' "$config")"
 `);
   const agent = new ClaudeCodeAgent('cc', claudeCfg(fake, { cwd: bin }), envSecrets(), tmp('ab-cc-tmp-'));
-  const reply = await agent.run(turn('hi', { mcp: { url: 'http://127.0.0.1:1/mcp/t', endpoint: 'http://127.0.0.1:1/mcp', token: 't', callTimeoutMs: 86_460_000 } }));
+  const reply = await agent.run(turn('hi', { mcp: { url: 'http://127.0.0.1:1/mcp/t', endpoint: 'http://127.0.0.1:1/mcp', token: 't', callTimeoutMs: 86_460_000, offers: () => false } }));
   assert.deepEqual(JSON.parse(reply.text).mcpServers.bridge, { type: 'http', url: 'http://127.0.0.1:1/mcp/t', timeout: 86_460_000 });
 });
 
@@ -293,7 +293,7 @@ test('codex: runs codex exec with the bridge as an MCP server, reports progress,
   const steps: string[] = [];
   const ids: string[] = [];
   const t = turn('fix it', {
-    mcp: { url: 'http://127.0.0.1:1/mcp/SECRET-TOKEN', endpoint: 'http://127.0.0.1:1/mcp', token: 'SECRET-TOKEN', callTimeoutMs: 86_460_000 },
+    mcp: { url: 'http://127.0.0.1:1/mcp/SECRET-TOKEN', endpoint: 'http://127.0.0.1:1/mcp', token: 'SECRET-TOKEN', callTimeoutMs: 86_460_000, offers: () => false },
     files: [{ name: 'shot.png', path: '/tmp/in/shot.png', mime: 'image/png' }, { name: 'log.txt', path: '/tmp/in/log.txt' }],
     onProgress: (s) => steps.push(s),
     onSessionId: (id) => ids.push(id),

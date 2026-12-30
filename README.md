@@ -9,8 +9,9 @@ in an audit trail with secrets redacted.
   polling), all outbound, so you need no public URL.
 - **Tools**: MCP servers, local or remote. The bridge holds the credentials and gives each agent only what its
   routes allow.
-- **Agents**: Claude Code (`claude -p`), Codex (`codex exec`), any HTTP webhook, remote agents speaking A2A, or any
-  local process speaking JSON lines ([doc/agents.md](doc/agents.md)).
+- **Agents**: Claude Code (`claude -p`), Codex (`codex exec`), any local agent speaking the Agent Client Protocol
+  (Google Antigravity's `agy`, opencode and others), any HTTP webhook, remote agents speaking A2A, or any local
+  process speaking JSON lines ([doc/agents.md](doc/agents.md)).
 - **Deny by default**: a message reaches an agent only through a route, and every message, tool call and approval
   is recorded.
 
@@ -147,6 +148,13 @@ default 20) and handed to the agent as local paths (A2A agents get their content
   (`read-only`, `workspace-write` (default: write in the working directory, no network) or `danger-full-access`)
   bounds its commands; nobody is asked to approve one, so what the sandbox refuses fails. It uses your own
   `~/.codex` login and config.
+- **acp** runs any local agent that speaks the [Agent Client Protocol](https://agentclientprotocol.com), one process
+  per turn, and resumes the conversation's session. `preset: agy` (Google Antigravity CLI) or `preset: opencode` is all
+  those two need; for another agent give the `command` and the `args` that make it speak ACP. `mode` and `model` are
+  the agent's own names, and it uses your own login and settings. When it asks before running a command or editing a
+  file, an owner approves or denies that in the conversation, or nobody is asked and the answer is no
+  (`permissions: deny`). What it asks about is up to its mode and its own settings: opencode by default hardly asks.
+  See [doc/agents.md](doc/agents.md#acp-agents).
 - **webhook** and **stdio** agents speak the protocol in [doc/agents.md](doc/agents.md); see
   [src/examples/echo-agent.mjs](src/examples/echo-agent.mjs).
 - **a2a** reaches a remote agent speaking [A2A](https://a2a-protocol.org) 1.0 or 0.3: `url` points at its agent card,
@@ -155,11 +163,14 @@ default 20) and handed to the agent as local paths (A2A agents get their content
 
 A tool call that waits for a person (`ask_human`, an approval) or another agent (`delegate`) may take up to a day:
 `claude-code` and `codex` agents are told to allow one call to the bridge 24 hours and a minute instead of their
-default 60 seconds. A longer approval `timeout` or delegated turn ends at that bound.
+default 60 seconds. A longer approval `timeout` or delegated turn ends at that bound. An `acp` agent can't be told, so
+a call that outlasts its limit is answered "not finished yet" and the agent collects the result with the `wait` tool
+([doc/agents.md](doc/agents.md#calls-that-take-long)).
 
 A `budget_usd` policy caps what a conversation may spend: each turn starts with only what is left (Claude Code gets
 it as `--max-budget-usd`), and a turn starts only when that covers the agent's cheapest recent turn. Codex reports
-tokens, not dollars, so budgets don't limit `codex` agents.
+tokens, not dollars, so budgets don't limit `codex` agents. An `acp` agent is limited as far as it reports its cost:
+opencode does, at the end of a turn, so one turn can overrun the budget; `agy` doesn't, so budgets don't limit it.
 
 Someone outside `people:` (or with trust `external`) also has a limit of their own across all their conversations
 and the agents those delegate to, so a new thread brings no fresh budget: `defaults.external_budget`, $2 per rolling
@@ -174,7 +185,7 @@ resumes in the same agent session, at most twice.
 
 ### A branch per conversation
 
-With `worktree: true` on a `claude-code` or `codex` agent (git 2.38 or later), each conversation gets its own git
+With `worktree: true` on a `claude-code`, `codex` or `acp` agent (git 2.38 or later), each conversation gets its own git
 worktree under `worktree_dir` on branch `bridge/<conversation>`, so two threads never edit the same checkout.
 `worktree_links` links untracked things like `node_modules` from the main checkout (and excludes them from git).
 

@@ -58,6 +58,15 @@ test('config view: agents with the limits that apply to them', () => {
   assert.deepEqual(claude!.tags, ['own worktree', '1 pre-approved tool', '$2 per conversation']);
   assert.deepEqual(codex!.tags, ['$0.5 per conversation', '1 delegation hop'], 'the strictest policy counts');
   assert.deepEqual([data!.local, data!.where, data!.credentials], [false, 'data.example.com', ['keychain: data']]);
+
+  const acp = parseConfig(`agents:
+  agy: { type: acp, preset: agy, mode: accept-edits, worktree: true, env: { KEY: secret:agy } }
+  other: { type: acp, command: other, permissions: deny }
+`);
+  const [agy, other] = configView(acp, acp).agents;
+  assert.deepEqual([agy!.local, agy!.access, agy!.credentials], [true, { label: 'accept-edits', level: 'warn' }, ['keychain: agy']]);
+  assert.deepEqual(agy!.tags, ['agy', 'own worktree', 'owners approve what it asks for']);
+  assert.deepEqual([other!.access!.label, other!.tags], ['its default mode', ['other', 'what it asks for is denied']]);
 });
 
 test('config view: what agents may reach is what the router allows', () => {
@@ -115,6 +124,7 @@ agents:
   b: { type: webhook, url: "https://user:PLAINVALUE@h.example/PLAINVALUE?key=PLAINVALUE", headers: { X-Key: PLAINVALUE } }
   c: { type: a2a, url: "https://h.example/PLAINVALUE?key=PLAINVALUE", headers: { X-Key: PLAINVALUE } }
   d: { type: stdio, command: agent, args: [--key, PLAINVALUE], env: { KEY: PLAINVALUE } }
+  g: { type: acp, command: agent, args: [--key, PLAINVALUE], env: { KEY: PLAINVALUE } }
 tools:
   e: { command: npx, args: [--key, PLAINVALUE], env: { KEY: PLAINVALUE } }
   f: { url: "https://user:PLAINVALUE@h.example/PLAINVALUE?key=PLAINVALUE", headers: { X-Key: PLAINVALUE }, oauth: { client_id: PLAINVALUE, client_secret: PLAINVALUE } }

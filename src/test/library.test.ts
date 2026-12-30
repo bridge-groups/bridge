@@ -38,12 +38,13 @@ test('library: the lib entry point never loads the CLI, the keychain, the dashbo
     'web/api.ts', 'web/page.ts',
     'adapters/agent/local.ts', 'adapters/agent/cli-agent.ts', 'adapters/agent/claude-code.ts', 'adapters/agent/codex.ts',
     'adapters/agent/stdio.ts', 'adapters/agent/worktree.ts', 'adapters/agent/coding-agent.ts', 'adapters/agent/agent-process.ts',
+    'adapters/agent/acp.ts', 'adapters/agent/acp-connection.ts', 'adapters/agent/acp-presets.ts',
   ];
   assert.deepEqual(cliOnly.filter((f) => lib.has(f)), []);
   assert.ok(lib.has('core/bridge.ts') && lib.has('adapters/im/slack.ts'));
   // The opt-in entry point is where local agents come from.
   const local = runtimeGraph('local.ts');
-  assert.ok(local.has('adapters/agent/claude-code.ts') && local.has('adapters/agent/codex.ts'));
+  assert.ok(local.has('adapters/agent/claude-code.ts') && local.has('adapters/agent/codex.ts') && local.has('adapters/agent/acp.ts'));
 });
 
 const tenantConfig = `

@@ -82,11 +82,12 @@ const INERT = new Set(['description', 'timeout', 'tool_timeout', 'model']);
 const LADDERS: Record<string, readonly unknown[]> = {
   permission_mode: ['plan', 'default', 'acceptEdits', 'bypassPermissions'],
   sandbox: ['read-only', 'workspace-write', 'danger-full-access'],
+  permissions: ['deny', 'ask'],
 };
 
 /**
  * Whether changing one setting of an agent or tool server can widen access. Anything not known to be harmless
- * (a command, URL, header, directory, environment, type) counts as widening.
+ * (a command, URL, header, directory, environment, type, an ACP agent's own modes) counts as widening.
  */
 function fieldWidens(field: string, a: unknown, b: unknown): boolean {
   if (INERT.has(field)) return false;

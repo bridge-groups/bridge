@@ -7,9 +7,12 @@ export class AgentProcess {
   readonly child: ChildProcessWithoutNullStreams;
   /** Settles once the process has ended and all its output is read, or it could not start. Never rejects. */
   readonly closed: Promise<void>;
+  /** Tells the agent it is about to be ended, before it gets SIGTERM; must settle soon. */
+  farewell?: () => Promise<void>;
   private stderr = '';
   private spawnError?: Error;
   private stdinError?: Error;
+  private ending?: Promise<void>;
 
   constructor(command: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv) {
     this.child = spawn(command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
@@ -36,9 +39,12 @@ export class AgentProcess {
   }
 
   /** SIGTERM the agent and the commands it runs, SIGKILL what is left after the grace period; resolves once closed. */
-  async terminate(): Promise<void> {
-    if (this.child.pid === undefined) return this.closed;
-    await terminateTree(this.child.pid, this.closed);
+  terminate(): Promise<void> {
+    this.ending ??= (async () => {
+      await this.farewell?.();
+      if (this.child.pid !== undefined) await terminateTree(this.child.pid, this.closed);
+    })();
+    return this.ending;
   }
 }
 
