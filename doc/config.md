@@ -54,7 +54,7 @@ What widens access:
 | --- | --- |
 | A route is added or changed, or routes are reordered | Routes match top to bottom, so a message may reach another agent |
 | A person, agent, tool server or IM connection is added or changed | A new id, command, URL or token reaches further |
-| For an agent or tool server, only a setting that can reach further | `description`, `timeout` and `model` never do; `permission_mode` and `sandbox` only toward more access; `allowed_tools` only with a new tool; `worktree` only when turned off. Anything else (`command`, `cwd`, `url`, `headers`, `env`, …) does |
+| For an agent or tool server, only a setting that can reach further | `description`, `timeout`, `tool_timeout` and `model` never do; `permission_mode` and `sandbox` only toward more access, and `permissions` only from `deny` to `ask`; `allowed_tools` only with a new tool; `worktree` only when turned off. Anything else (`command`, `cwd`, `url`, `headers`, `env`, an `acp` agent's `mode`, …) does |
 | A policy is removed or changed, or a new policy names approvers | An approval or limit is lifted, or more people may approve |
 | `defaults.max_hops` goes up, `defaults.external_budget` loosens (more `usd`, a shorter `per`, or `off`), or `server.host` changes | Delegation goes further, strangers may spend more, or the dashboard listens beyond this machine |
 
