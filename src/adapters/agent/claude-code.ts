@@ -4,7 +4,8 @@ import type { AgentConfig } from '../../config/schema.ts';
 import type { SecretResolver } from '../../core/secrets.ts';
 import { DEFAULT_TEMP_DIR, privateDir } from '../../core/temp.ts';
 import type { AgentReply, AgentTurn } from './types.ts';
-import { CliAgent, shortStep, withFiles, type CliInvocation, type CliOutput } from './cli-agent.ts';
+import { CliAgent, type CliInvocation, type CliOutput } from './cli-agent.ts';
+import { overBudget, shortStep, withFiles } from './coding-agent.ts';
 
 type ClaudeCodeConfig = Extract<AgentConfig, { type: 'claude-code' }>;
 
@@ -62,10 +63,10 @@ export class ClaudeCodeAgent extends CliAgent {
           }
         } else if (ev.type === 'result') {
           // The subtype Claude Code reports when it stops at --max-budget-usd.
-          const overBudget = ev.subtype === 'error_max_budget_usd';
+          const capped = ev.subtype === 'error_max_budget_usd';
           result = {
-            text: overBudget
-              ? `💸 Stopped: this turn reached the conversation's remaining budget ($${turn.budgetUsd?.toFixed(2)}). Send "reset" to start a new conversation with a fresh budget.`
+            text: capped
+              ? overBudget(turn)
               : ev.is_error
                 ? `⚠️ ${failure(ev)}`
                 : String(ev.result ?? ''),

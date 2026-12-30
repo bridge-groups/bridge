@@ -1,7 +1,8 @@
 import type { AgentConfig } from '../../config/schema.ts';
 import type { SecretResolver } from '../../core/secrets.ts';
 import type { AgentTurn } from './types.ts';
-import { CliAgent, shortStep, withFiles, type CliInvocation, type CliOutput } from './cli-agent.ts';
+import { CliAgent, type CliInvocation, type CliOutput } from './cli-agent.ts';
+import { shortStep, withFiles } from './coding-agent.ts';
 
 type CodexConfig = Extract<AgentConfig, { type: 'codex' }>;
 

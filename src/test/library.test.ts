@@ -37,7 +37,7 @@ test('library: the lib entry point never loads the CLI, the keychain, the dashbo
     'cli.ts', 'paths.ts', 'secrets.ts', 'keychain-oauth.ts', 'service.ts', 'template.ts', 'config/gate.ts', 'config/agent-tools.ts',
     'web/api.ts', 'web/page.ts',
     'adapters/agent/local.ts', 'adapters/agent/cli-agent.ts', 'adapters/agent/claude-code.ts', 'adapters/agent/codex.ts',
-    'adapters/agent/stdio.ts', 'adapters/agent/worktree.ts',
+    'adapters/agent/stdio.ts', 'adapters/agent/worktree.ts', 'adapters/agent/coding-agent.ts', 'adapters/agent/agent-process.ts',
   ];
   assert.deepEqual(cliOnly.filter((f) => lib.has(f)), []);
   assert.ok(lib.has('core/bridge.ts') && lib.has('adapters/im/slack.ts'));
