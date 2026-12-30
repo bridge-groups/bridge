@@ -166,8 +166,10 @@ routes:
   // Moving toward less access narrows; toward more widens.
   assert.equal(change('permission_mode: acceptEdits', 'permission_mode: plan').widens, false);
   assert.equal(change('permission_mode: acceptEdits', 'permission_mode: bypassPermissions').widens, true);
+  assert.equal(change('permission_mode: acceptEdits', 'permission_mode: auto').widens, true);
   assert.equal(change('sandbox: workspace-write', 'sandbox: read-only').widens, false);
   assert.equal(change('sandbox: workspace-write', 'sandbox: danger-full-access').widens, true);
+  assert.equal(change('sandbox: workspace-write', 'sandbox: workspace-write, auto_review: true').widens, true);
   assert.equal(change(', "Bash(npm test:*)"]', ']').widens, false, 'a pre-approved tool removed');
   assert.equal(change('"Bash(npm test:*)"]', '"Bash(npm test:*)", "Bash(rm:*)"]').widens, true, 'a pre-approved tool added');
   assert.equal(change('worktree: true', 'worktree: false').widens, true, 'off its own branch, onto your checkout');
@@ -184,6 +186,9 @@ routes:
   assert.equal(change('preset: agy', 'preset: opencode').widens, true);
   assert.equal(change('preset: agy', 'preset: agy, args: [--yolo]').widens, true);
   assert.deepEqual(change('preset: agy', 'preset: agy, tool_timeout: 1h'), { widens: false, fields: ['tool_timeout'] });
+  // What Claude Code's and Codex's own reviewers may allow is between the modes around them.
+  const reviewed = cfg(AGENTS.replace('acceptEdits', 'auto').replace('workspace-write', 'workspace-write, auto_review: true'));
+  assert.deepEqual(configChanges(reviewed, base).map((c) => [c.key, c.widens]), [['cc', false], ['cx', false]]);
   // Changing the type replaces the agent's settings wholesale.
   assert.equal(change('cx: { type: codex, sandbox: workspace-write }', 'cx: { type: stdio, command: "true" }').widens, true);
 });

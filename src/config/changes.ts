@@ -80,8 +80,9 @@ const INERT = new Set(['description', 'timeout', 'tool_timeout', 'model']);
 
 /** Settings with a known order from least to most access; moving down that order narrows. */
 const LADDERS: Record<string, readonly unknown[]> = {
-  permission_mode: ['plan', 'default', 'acceptEdits', 'bypassPermissions'],
+  permission_mode: ['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions'],
   sandbox: ['read-only', 'workspace-write', 'danger-full-access'],
+  auto_review: [false, true],
   permissions: ['deny', 'ask'],
 };
 

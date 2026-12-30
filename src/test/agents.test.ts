@@ -112,6 +112,28 @@ echo '{"type":"result","subtype":"error_max_budget_usd","is_error":true,"termina
   assert.equal(reply.costUsd, 0.52);
 });
 
+test('claude-code: the conversation is told when auto mode was asked for but Claude Code runs without it', async () => {
+  // Claude Code 2.1.308 names the mode it really runs in only in its init event.
+  const fake = script(tmp('ab-cc-'), 'claude', `#!/bin/sh
+cat > /dev/null
+while [ $# -gt 0 ]; do [ "$1" = "--permission-mode" ] && mode="$2"; [ "$1" = "--model" ] && mode=default; shift; done
+echo '{"type":"system","subtype":"init","session_id":"S1","permissionMode":"'$mode'"}'
+echo '{"type":"result","subtype":"success","result":"mode='$mode'","session_id":"S1"}'
+`);
+  const run = async (extra: object) => {
+    const notices: string[] = [];
+    const agent = new ClaudeCodeAgent('cc', claudeCfg(fake, { cwd: tmpdir(), ...extra }), envSecrets());
+    const { text } = await agent.run(turn('hi', { onNotice: (n) => notices.push(n) }));
+    return { text, notices };
+  };
+  assert.deepEqual(await run({ permission_mode: 'auto' }), { text: 'mode=auto', notices: [] });
+  assert.deepEqual(await run({}), { text: 'mode=default', notices: [] });
+  const without = await run({ permission_mode: 'auto', model: 'too-old' });
+  assert.equal(without.text, 'mode=default');
+  assert.equal(without.notices.length, 1);
+  assert.match(without.notices[0]!, /^⚠️ cc can't use Claude Code's auto mode here .* runs in "default" mode/);
+});
+
 test('claude-code: a process that exits without reading its prompt fails the turn instead of crashing (EPIPE)', async () => {
   const fake = script(tmp('ab-cc-'), 'claude', '#!/bin/sh\necho "bad flag" >&2\nexit 3\n');
   const agent = new ClaudeCodeAgent('cc', claudeCfg(fake, { cwd: tmpdir() }), envSecrets());
@@ -258,7 +280,7 @@ setInterval(() => {}, 1000);
 // ───────────────────────── codex ─────────────────────────
 
 const codexCfg = (command: string, extra: object = {}) => ({
-  type: 'codex' as const, command, sandbox: 'workspace-write' as const, worktree: false,
+  type: 'codex' as const, command, sandbox: 'workspace-write' as const, auto_review: false, worktree: false,
   worktree_dir: '~/.bridge/worktrees', worktree_links: [], ...extra,
 });
 
@@ -270,11 +292,23 @@ function fakeCodex() {
 const { appendFileSync, readFileSync } = require('node:fs');
 const stdin = readFileSync(0, 'utf8');
 appendFileSync(${JSON.stringify(log)}, JSON.stringify({ argv: process.argv.slice(2), stdin, token: process.env.BRIDGE_MCP_TOKEN }) + '\\n');
-const mode = stdin.includes('FAIL') ? 'fail' : stdin.includes('CRASH') ? 'crash' : 'ok';
+const mode = stdin.includes('FAIL') ? 'fail' : stdin.includes('CRASH') ? 'crash' : stdin.includes('REFUSE') ? 'refuse' : 'ok';
 const out = (ev) => process.stdout.write(JSON.stringify(ev) + '\\n');
 out({ type: 'thread.started', thread_id: 'T-123' });
 out({ type: 'turn.started' });
 if (mode === 'crash') { out({ type: 'error', message: 'stream disconnected' }); process.exit(1); }
+if (mode === 'refuse') {
+  out({ type: 'item.completed', item: { type: 'agent_message', text: 'On it.' } });
+  out({ type: 'item.completed', item: { type: 'command_execution', command: "/bin/zsh -lc 'curl -sI https://example.com'", exit_code: null, status: 'declined' } });
+  if (stdin.includes('ONCE')) {
+    out({ type: 'item.completed', item: { type: 'agent_message', text: 'That was refused.' } });
+    out({ type: 'turn.completed', usage: {} });
+    process.exit(0);
+  }
+  if (stdin.includes('LATER')) out({ type: 'item.completed', item: { type: 'command_execution', command: 'ls', exit_code: 0, status: 'completed' } });
+  process.stderr.write('internal log\\n');
+  process.exit(1);
+}
 out({ type: 'item.completed', item: { type: 'agent_message', text: 'Looking.' } });
 out({ type: 'item.started', item: { type: 'command_execution', command: "/bin/zsh -lc 'git status'" } });
 out({ type: 'item.started', item: { type: 'mcp_tool_call', server: 'bridge', tool: 'send_message' } });
@@ -327,6 +361,20 @@ test('codex: runs codex exec with the bridge as an MCP server, reports progress,
 
   await agent.run(turn('again', { agentSessionId: first.agentSessionId }));
   assert.deepEqual(runs()[1]!.argv.slice(0, 4), ['exec', 'resume', 'T-123', '--json']);
+});
+
+test('codex: with auto_review its own reviewer decides what it asks for, and the reply says where that ended the turn', async () => {
+  const { fake, runs } = fakeCodex();
+  const agent = new CodexAgent('cx', codexCfg(fake, { cwd: tmpdir(), auto_review: true }), envSecrets());
+  // Codex 0.174.0 exits with status 1 after three refusals in a row, with no event for the end of the turn.
+  const reply = await agent.run(turn('REFUSE'));
+  assert.equal(reply.text, '🚫 cx stopped there: "Run curl -sI https://example.com" was not allowed.');
+  assert.match(reply.agentSessionId!, /^T-123@/, 'the conversation goes on in the same session');
+  assert.equal((await agent.run(turn('REFUSE ONCE'))).text, 'That was refused.');
+  await assert.rejects(agent.run(turn('REFUSE LATER')), /codex exited: internal log/, 'it went on after the refusal, so that is not why it ended');
+
+  const set = runs()[0]!.argv.filter((_, i, argv) => argv[i - 1] === '-c');
+  assert.deepEqual(set.filter((s) => /^approv|^sandbox/.test(s)), ['approval_policy="on-request"', 'approvals_reviewer="auto_review"', 'sandbox_mode="workspace-write"']);
 });
 
 test('codex: progress shows the command inside the shell Codex wraps it in', () => {

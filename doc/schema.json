@@ -171,6 +171,7 @@
                   "default",
                   "acceptEdits",
                   "plan",
+                  "auto",
                   "bypassPermissions"
                 ]
               },
@@ -234,6 +235,10 @@
                   "workspace-write",
                   "danger-full-access"
                 ]
+              },
+              "auto_review": {
+                "default": false,
+                "type": "boolean"
               },
               "cwd": {
                 "type": "string"

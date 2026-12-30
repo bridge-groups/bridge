@@ -54,7 +54,7 @@ What widens access:
 | --- | --- |
 | A route is added or changed, or routes are reordered | Routes match top to bottom, so a message may reach another agent |
 | A person, agent, tool server or IM connection is added or changed | A new id, command, URL or token reaches further |
-| For an agent or tool server, only a setting that can reach further | `description`, `timeout`, `tool_timeout` and `model` never do; `permission_mode` and `sandbox` only toward more access, and `permissions` only from `deny` to `ask`; `allowed_tools` only with a new tool; `worktree` only when turned off. Anything else (`command`, `cwd`, `url`, `headers`, `env`, an `acp` agent's `mode`, …) does |
+| For an agent or tool server, only a setting that can reach further | `description`, `timeout`, `tool_timeout` and `model` never do; `permission_mode` (`plan`, `default`, `acceptEdits`, `auto`, `bypassPermissions`) and `sandbox` only toward more access, `auto_review` only when turned on, and `permissions` only from `deny` to `ask`; `allowed_tools` only with a new tool; `worktree` only when turned off. Anything else (`command`, `cwd`, `url`, `headers`, `env`, an `acp` agent's `mode`, …) does |
 | A policy is removed or changed, or a new policy names approvers | An approval or limit is lifted, or more people may approve |
 | `defaults.max_hops` goes up, `defaults.external_budget` loosens (more `usd`, a shorter `per`, or `off`), or `server.host` changes | Delegation goes further, strangers may spend more, or the dashboard listens beyond this machine |
 
@@ -67,6 +67,11 @@ confirming its own change. Keep agents that run through the bridge on a permissi
 shell commands (Claude Code's `permission_mode` and `allowed_tools`), or in a sandbox that keeps their writes off your
 checkout (Codex's `sandbox`: `read-only`, or `workspace-write` with `worktree: true`).
 
+`permission_mode: auto` (Claude Code) and `auto_review: true` (Codex) leave those decisions to the agent's own reviewer,
+a model that weighs each action against what was asked. That stops most accidents but is a judgement, not a boundary,
+and it takes whoever wrote the message for its user, so use them where only people you trust can reach the agent. They
+cover the agent's own tools only: the bridge's tools, and the tool servers behind it, still follow your policies.
+
 ## Routes
 
 A message reaches an agent only through a route (deny by default).
@@ -75,7 +80,7 @@ A message reaches an agent only through a route (deny by default).
   on this machine (`claude-code`, `codex`, `acp`, `stdio`) must name `when.sender`: a list of people, or `anyone` to opt
   out on purpose. With `anyone`, a stranger's message drives that agent's own tools (shell, file edits), which never
   pass through the bridge; only its bridge tools and delegation wait for an owner (see Policies). Keep such an
-  agent on `permission_mode: plan`, `sandbox: read-only`, or for `acp` its own planning `mode`.
+  agent on `permission_mode: plan`, `sandbox: read-only` without `auto_review`, or for `acp` its own planning `mode`.
 - `when.mention`: `true` (the default) needs the bot @-mentioned in a channel; a DM always counts as mentioned.
   `false` takes every message in the channel. `<agent>` needs the mention *and* the agent's name at the start
   (`@bot data-agent …`), so several agents can share a channel.
@@ -155,7 +160,7 @@ mentioned); `text` defaults to `hello`. To see why a message routes the way it d
 | --- | --- | --- |
 | `people` | `<id>: { trust, slack, feishu, telegram, discord }` | `trust`: `owner`, `trusted`, `member` (default), `agent`, `external`. Platform ids: Slack member id, Feishu / Lark open_id, Telegram and Discord user id |
 | `im` | `slack`, `feishu`, `telegram`, `discord` connections | Credentials as `secret:` / `env:` references; `feishu.domain`: `feishu` or `lark`; `discord.message_content`: ask for the privileged intent that `mention: false` routes need (default `false`). Changing them needs a restart |
-| `agents` | `<name>: { type: claude-code \| codex \| acp \| webhook \| a2a \| stdio, … }` | claude-code: `cwd`, `permission_mode`, `allowed_tools`, `model`, `worktree`, `worktree_links`, `git_token`. codex: `cwd`, `sandbox`, `model`, and the same `worktree` settings. acp: `preset` (`agy`, `opencode`) or `command`, `args`, `env`, `cwd`, `mode`, `model`, `permissions` (`ask`, `deny`), `tool_timeout`, and the same `worktree` settings ([doc/agents.md](agents.md#acp-agents)). webhook: `url`, `headers`, `timeout`, `tool_timeout`. a2a: `url` (agent card), `headers`, `timeout` ([doc/agents.md](agents.md#a2a-agents)). stdio: `command`, `args`, `cwd`, `env`, `timeout`, `tool_timeout` |
+| `agents` | `<name>: { type: claude-code \| codex \| acp \| webhook \| a2a \| stdio, … }` | claude-code: `cwd`, `permission_mode`, `allowed_tools`, `model`, `worktree`, `worktree_links`, `git_token`. codex: `cwd`, `sandbox`, `auto_review`, `model`, and the same `worktree` settings. acp: `preset` (`agy`, `opencode`) or `command`, `args`, `env`, `cwd`, `mode`, `model`, `permissions` (`ask`, `deny`), `tool_timeout`, and the same `worktree` settings ([doc/agents.md](agents.md#acp-agents)). webhook: `url`, `headers`, `timeout`, `tool_timeout`. a2a: `url` (agent card), `headers`, `timeout` ([doc/agents.md](agents.md#a2a-agents)). stdio: `command`, `args`, `cwd`, `env`, `timeout`, `tool_timeout` |
 | `tools` | `<name>: { command, args, env }` or `{ url, headers, oauth }` | MCP tool servers; `oauth: true` signs in with `bridge auth <name>` |
 | `routes` | `{ from, when, to }` | `from`: an IM address or an agent. `when`: `mention`, `sender`. `to`: one agent (from IM), or agents and `server.tool` globs (from an agent) |
 | `policies` | `{ match: { tool, agent, writes }, approve_by, timeout, max_hops, budget_usd }` | Every key of `match` must hold; all applying policies count and the strictest wins |

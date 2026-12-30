@@ -91,7 +91,11 @@ const ClaudeCodeAgent = z
     type: z.literal('claude-code'),
     /** Path to the `claude` executable. */
     command: z.string().default('claude'),
-    permission_mode: z.enum(['default', 'acceptEdits', 'plan', 'bypassPermissions']).default('default'),
+    /**
+     * What Claude Code may do without a yes. Nobody is asked: what the mode leaves to a person is refused. auto: Claude
+     * Code's own reviewer (a model) decides instead.
+     */
+    permission_mode: z.enum(['default', 'acceptEdits', 'plan', 'auto', 'bypassPermissions']).default('default'),
     allowed_tools: z.array(z.string()).default([]),
     ...codingAgentFields,
   })
@@ -105,9 +109,11 @@ const CodexAgent = z
     /**
      * What Codex's commands may do: read-only; workspace-write (write in the working directory, no network);
      * danger-full-access (anything you can). Commands are never put to you for approval: what the sandbox
-     * refuses fails.
+     * refuses fails, unless `auto_review` is on.
      */
     sandbox: z.enum(['read-only', 'workspace-write', 'danger-full-access']).default('workspace-write'),
+    /** Codex may ask to go beyond the sandbox, and its own reviewer (a model) decides. */
+    auto_review: z.boolean().default(false),
     ...codingAgentFields,
   })
   .strict();

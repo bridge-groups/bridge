@@ -30,8 +30,10 @@ export class CodexAgent extends CliAgent {
       ...(resume ? ['resume', resume] : []),
       '--json',
       '--skip-git-repo-check',
-      // Nobody is at a terminal to approve a command: what the sandbox refuses fails.
-      ...set('approval_policy', 'never'),
+      // Nobody is at a terminal to approve a command: Codex's own reviewer decides, or what the sandbox refuses fails.
+      ...(this.cfg.auto_review
+        ? [...set('approval_policy', 'on-request'), ...set('approvals_reviewer', 'auto_review')]
+        : set('approval_policy', 'never')),
       ...set('sandbox_mode', this.cfg.sandbox),
       ...set('developer_instructions', instructions),
       ...set('mcp_servers.bridge.url', turn.mcp.endpoint),
@@ -52,7 +54,10 @@ export class CodexAgent extends CliAgent {
   }
 
   protected output(turn: AgentTurn): CliOutput {
+    const { name } = this;
     let text: string | undefined;
+    /** The last step, if it was refused. */
+    let refused: string | undefined;
     let done: { failed?: string } | undefined;
     let lastError: string | undefined;
     return {
@@ -63,11 +68,19 @@ export class CodexAgent extends CliAgent {
           if (step) turn.onProgress?.(step);
         } else if (ev.type === 'item.completed' && ev.item?.type === 'agent_message' && typeof ev.item.text === 'string') {
           text = ev.item.text; // the last message of the turn is its answer
+        } else if (ev.type === 'item.completed' && ev.item) {
+          const step = describeItem(ev.item);
+          if (step) refused = ev.item.status === 'declined' ? step : undefined;
         } else if (ev.type === 'turn.completed') done = {};
         else if (ev.type === 'turn.failed') done = { failed: String(ev.error?.message ?? 'Codex failed') };
         else if (ev.type === 'error' && typeof ev.message === 'string') lastError = ev.message;
       },
-      result: () => done && { text: done.failed !== undefined ? `⚠️ ${done.failed}` : (text ?? '') },
+      result() {
+        if (done) return { text: done.failed !== undefined ? `⚠️ ${done.failed}` : (text ?? '') };
+        // After a few refusals in a row Codex gives up on the turn and exits, without an event that says so.
+        if (refused && !lastError) return { text: `🚫 ${name} stopped there: "${refused}" was not allowed.` };
+        return undefined;
+      },
       failure: () => lastError,
     };
   }

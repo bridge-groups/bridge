@@ -59,6 +59,14 @@ test('config view: agents with the limits that apply to them', () => {
   assert.deepEqual(codex!.tags, ['$0.5 per conversation', '1 delegation hop'], 'the strictest policy counts');
   assert.deepEqual([data!.local, data!.where, data!.credentials], [false, 'data.example.com', ['keychain: data']]);
 
+  const reviewed = parseConfig(`agents:
+  cc: { type: claude-code, permission_mode: auto }
+  cx: { type: codex, sandbox: read-only, auto_review: true }
+`);
+  const [cc, cx] = configView(reviewed, reviewed).agents;
+  assert.deepEqual(cc!.access, { label: 'auto', level: 'warn' });
+  assert.deepEqual([cx!.access, cx!.tags], [{ label: 'read-only', level: 'warn' }, ['its own reviewer decides what may leave the sandbox']]);
+
   const acp = parseConfig(`agents:
   agy: { type: acp, preset: agy, mode: accept-edits, worktree: true, env: { KEY: secret:agy } }
   other: { type: acp, command: other, permissions: deny }

@@ -104,11 +104,11 @@ function imRoute(route: Route): ConfigView['routes'] {
 function agentSettings(a: AgentConfig): Pick<ConfigView['agents'][number], 'where' | 'access' | 'credentials'> {
   switch (a.type) {
     case 'claude-code': {
-      const level = a.permission_mode === 'bypassPermissions' ? 'err' : a.permission_mode === 'acceptEdits' ? 'warn' : 'ok';
+      const level = a.permission_mode === 'bypassPermissions' ? 'err' : ['acceptEdits', 'auto'].includes(a.permission_mode) ? 'warn' : 'ok';
       return { where: a.cwd, access: { label: a.permission_mode, level }, credentials: credential(a.git_token) };
     }
     case 'codex': {
-      const level = a.sandbox === 'danger-full-access' ? 'err' : a.sandbox === 'workspace-write' ? 'warn' : 'ok';
+      const level = a.sandbox === 'danger-full-access' ? 'err' : a.sandbox === 'workspace-write' || a.auto_review ? 'warn' : 'ok';
       return { where: a.cwd, access: { label: a.sandbox, level }, credentials: credential(a.git_token) };
     }
     case 'acp': {
@@ -131,6 +131,7 @@ function agentTags(a: AgentConfig): string[] {
     ...(a.type === 'acp' ? [a.preset ?? a.command!] : []),
     ...(a.model ? [a.model] : []),
     ...(a.worktree ? ['own worktree'] : []),
+    ...(a.type === 'codex' && a.auto_review ? ['its own reviewer decides what may leave the sandbox'] : []),
     ...(a.type === 'acp' ? [a.permissions === 'ask' ? 'owners approve what it asks for' : 'what it asks for is denied'] : []),
     ...(allowed ? [`${allowed} pre-approved tool${allowed === 1 ? '' : 's'}`] : []),
   ];

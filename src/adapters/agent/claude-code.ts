@@ -53,11 +53,19 @@ export class ClaudeCodeAgent extends CliAgent {
   }
 
   protected output(turn: AgentTurn): CliOutput {
+    const { name, cfg } = this;
     let result: AgentReply | undefined;
     return {
       event(ev, sessionId) {
         if (typeof ev.session_id === 'string') sessionId(ev.session_id);
-        if (ev.type === 'assistant') {
+        if (ev.type === 'system' && ev.subtype === 'init') {
+          // Where auto mode is not available, Claude Code says so only here and goes on in its default mode.
+          if (cfg.permission_mode === 'auto' && ev.permissionMode !== 'auto') {
+            turn.onNotice?.(
+              `⚠️ ${name} can't use Claude Code's auto mode here (its model, settings or organization rule it out), so it runs in "${ev.permissionMode}" mode: what needs approval is refused.`,
+            );
+          }
+        } else if (ev.type === 'assistant') {
           for (const block of ev.message?.content ?? []) {
             if (block.type === 'tool_use') turn.onProgress?.(describeToolUse(block.name, block.input));
           }

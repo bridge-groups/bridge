@@ -143,11 +143,15 @@ default 20) and handed to the agent as local paths (A2A agents get their content
 ## Agents
 
 - **claude-code** runs `claude -p` per turn and resumes the conversation's Claude session. `permission_mode` and
-  `allowed_tools` decide what it may do without asking.
+  `allowed_tools` decide what it may do; nobody is asked, so anything else is refused. With `permission_mode: auto`
+  Claude Code's own reviewer, a model, decides instead
+  ([its auto mode](https://code.claude.com/docs/en/permission-modes)); where that isn't available, the conversation is told.
 - **codex** runs `codex exec --json` per turn and resumes the conversation's Codex session. `sandbox`
   (`read-only`, `workspace-write` (default: write in the working directory, no network) or `danger-full-access`)
-  bounds its commands; nobody is asked to approve one, so what the sandbox refuses fails. It uses your own
-  `~/.codex` login and config.
+  bounds its commands; nobody is asked to approve one, so what the sandbox refuses fails. With
+  `auto_review: true` Codex may ask to go beyond the sandbox and its own reviewer, a model, decides
+  ([auto-review](https://learn.chatgpt.com/docs/sandboxing/auto-review)); after a few refusals in a row Codex ends the
+  turn, and the reply names the last step refused. It uses your own `~/.codex` login and config.
 - **acp** runs any local agent that speaks the [Agent Client Protocol](https://agentclientprotocol.com), one process
   per turn, and resumes the conversation's session. `preset: agy` (Google Antigravity CLI) or `preset: opencode` is all
   those two need; for another agent give the `command` and the `args` that make it speak ACP. `mode` and `model` are
